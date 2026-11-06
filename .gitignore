@@ -1,0 +1,3 @@
+_build/
+gold_price.db
+*.db

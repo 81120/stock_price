@@ -1,0 +1,26 @@
+(library
+ (name gold_price)
+ (preprocess
+  (pps ppx_jane))
+ (inline_tests)
+ (libraries
+  core
+  eio
+  cohttp-eio
+  uri
+  http
+  sqlite3
+  yojson
+  core_unix.time_float_unix))
+
+(rule
+ (targets dashboard.ml)
+ (deps dashboard.html)
+ (action
+  (with-stdout-to
+   dashboard.ml
+   (progn
+    (echo "(* Generated from dashboard.html by dune. Do not edit. *)\n")
+    (echo "let html = {html|")
+    (cat dashboard.html)
+    (echo "|html}")))))

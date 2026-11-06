@@ -1,0 +1,5 @@
+(executable
+ (name main)
+ (libraries gold_price core core_unix.command_unix eio eio_main)
+ (preprocess
+  (pps ppx_jane)))

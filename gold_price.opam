@@ -1,0 +1,26 @@
+opam-version: "2.0"
+synopsis: "Fetch live gold quotes and store them in SQLite"
+description: """
+Fetches real-time gold quote data from the upstream API used by cngold.org,
+prints a readable summary in the terminal, and stores every quote in a local
+SQLite database. Built with Jane Street's Core and Eio.
+"""
+maintainer: ["leo"]
+authors: ["leo"]
+depends: [
+  "ocaml" {>= "5.2"}
+  "dune" {>= "3.0"}
+  "core" {>= "v0.17"}
+  "core_unix" {>= "v0.17"}
+  "eio" {>= "1.6"}
+  "eio_main" {>= "1.6"}
+  "cohttp-eio" {>= "6.3"}
+  "uri"
+  "http"
+  "sqlite3" {>= "5.4"}
+  "yojson" {>= "3.0"}
+  "ocamlformat" {= "0.29.0" & dev}
+]
+build: [
+  ["dune" "build" "-p" name "-j" jobs]
+]
