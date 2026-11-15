@@ -1,0 +1,4 @@
+; The Vite + React front-end. node_modules and dist are build data only;
+; dune must not scan them, but ../lib/dune depends on dist/index.html.
+
+(data_only_dirs node_modules dist)

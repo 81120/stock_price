@@ -17,6 +17,12 @@ depends: [
   "cohttp-eio" {>= "6.3"}
   "uri"
   "http"
+  "base64"
+  "tls" {>= "2.1"}
+  "tls-eio" {>= "2.1"}
+  "mirage-crypto-rng"
+  "x509"
+  "domain-name"
   "sqlite3" {>= "5.4"}
   "yojson" {>= "3.0"}
   "ocamlformat" {= "0.29.0" & dev}

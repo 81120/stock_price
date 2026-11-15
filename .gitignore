@@ -1,3 +1,6 @@
 _build/
 gold_price.db
 *.db
+web/node_modules/
+web/dist/
+.deveco/

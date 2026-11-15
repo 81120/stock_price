@@ -5,22 +5,34 @@
  (inline_tests)
  (libraries
   core
+  base64
   eio
   cohttp-eio
   uri
   http
+  tls
+  tls-eio
+  mirage-crypto-rng
+  mirage-crypto-rng.unix
+  x509
+  domain-name
   sqlite3
   yojson
   core_unix.time_float_unix))
 
 (rule
  (targets dashboard.ml)
- (deps dashboard.html)
+ (deps
+  (:dashboard_html
+   (file ../web/dist/index.html)))
  (action
   (with-stdout-to
    dashboard.ml
    (progn
-    (echo "(* Generated from dashboard.html by dune. Do not edit. *)\n")
+    (echo
+     "(* Generated from the built web/ front-end (web/dist/index.html). Do not edit. *)\n")
+    (echo
+     "(* Run \"make web-build\" (npm --prefix web run build) to refresh it. *)\n")
     (echo "let html = {html|")
-    (cat dashboard.html)
+    (cat %{dashboard_html})
     (echo "|html}")))))
