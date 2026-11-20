@@ -15,7 +15,14 @@ let default_xaut = "XAUTUSDT"
    be first — it is the default [symbol] of /api/klines and the premium
    reference. QQQ/SPY are Binance's tokenized-ETF pairs (B-prefixed). *)
 let kline_symbols =
-  [ default_xaut; "BTCUSDT"; "ETHUSDT"; "QQQBUSDT"; "SPYBUSDT" ]
+  [ default_xaut
+  ; "BTCUSDT"
+  ; "ETHUSDT"
+  ; "QQQBUSDT"
+  ; "SPYBUSDT"
+  ; "NVDABUSDT"
+  ; "ANTBUSDT"
+  ]
 ;;
 let xaut_ival = "1m"
 
@@ -115,7 +122,8 @@ let command =
       "Track spot gold, XAUT (Tether Gold), BTC, and ETH into SQLite, with a web dashboard"
     ~readme:(fun () ->
       "Fetches live gold quotes from api.jijinhao.com every 30s and streams XAUTUSDT, \
-       BTCUSDT, ETHUSDT, QQQBUSDT, and SPYBUSDT 1-minute klines from Binance over one \
+       BTCUSDT, ETHUSDT, QQQBUSDT, SPYBUSDT, NVDABUSDT, and ANTBUSDT 1-minute klines from \
+       Binance over one \
        combined WebSocket \
        (REST backfill of the last 3 days), storing all of it in gold_price.db alongside \
        XAUT/spot premium snapshots. A live dashboard of the stored trends is served on \

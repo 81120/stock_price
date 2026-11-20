@@ -38,6 +38,8 @@ const BTC = "BTCUSDT";
 const ETH = "ETHUSDT";
 const QQQ = "QQQBUSDT";
 const SPY = "SPYBUSDT";
+const NVDA = "NVDABUSDT";
+const ANT = "ANTBUSDT";
 
 interface PriceDelta {
   price: string;
@@ -105,6 +107,14 @@ export default function App() {
     () => fetchKlines(SPY, { limit: LIMIT, since: rangeSinceMs(range) }),
     [range],
   );
+  const nvdaFetcher = useCallback(
+    () => fetchKlines(NVDA, { limit: LIMIT, since: rangeSinceMs(range) }),
+    [range],
+  );
+  const antFetcher = useCallback(
+    () => fetchKlines(ANT, { limit: LIMIT, since: rangeSinceMs(range) }),
+    [range],
+  );
   const premFetcher = useCallback(
     () => fetchPremium({ limit: LIMIT, since: rangeSinceMs(range) }),
     [range],
@@ -116,6 +126,8 @@ export default function App() {
   const eth = usePolling(ethFetcher, REFRESH_MS);
   const qqq = usePolling(qqqFetcher, REFRESH_MS);
   const spy = usePolling(spyFetcher, REFRESH_MS);
+  const nvda = usePolling(nvdaFetcher, REFRESH_MS);
+  const ant = usePolling(antFetcher, REFRESH_MS);
   const prem = usePolling(premFetcher, REFRESH_MS);
 
   const spotPts = useMemo(
@@ -135,6 +147,8 @@ export default function App() {
   const ethPts = useMemo(() => downsample((eth.data ?? []).map(toKPt)), [eth.data]);
   const qqqPts = useMemo(() => downsample((qqq.data ?? []).map(toKPt)), [qqq.data]);
   const spyPts = useMemo(() => downsample((spy.data ?? []).map(toKPt)), [spy.data]);
+  const nvdaPts = useMemo(() => downsample((nvda.data ?? []).map(toKPt)), [nvda.data]);
+  const antPts = useMemo(() => downsample((ant.data ?? []).map(toKPt)), [ant.data]);
   const premPts = useMemo(
     () => downsample((prem.data ?? []).map((d): PPt => ({ t: d.t, p: d.premium, d }))),
     [prem.data],
@@ -147,6 +161,11 @@ export default function App() {
   const ethOption = useMemo(() => buildCryptoOption(ethPts, CRYPTO_PALETTES.ETHUSDT), [ethPts]);
   const qqqOption = useMemo(() => buildCryptoOption(qqqPts, CRYPTO_PALETTES.QQQBUSDT), [qqqPts]);
   const spyOption = useMemo(() => buildCryptoOption(spyPts, CRYPTO_PALETTES.SPYBUSDT), [spyPts]);
+  const nvdaOption = useMemo(
+    () => buildCryptoOption(nvdaPts, CRYPTO_PALETTES.NVDABUSDT),
+    [nvdaPts],
+  );
+  const antOption = useMemo(() => buildCryptoOption(antPts, CRYPTO_PALETTES.ANTBUSDT), [antPts]);
 
   const cmpSeries = useMemo<CompareSeries[]>(
     () => [
@@ -156,8 +175,10 @@ export default function App() {
       { name: "ETH", color: CRYPTO_PALETTES.ETHUSDT.color, pts: ethPts },
       { name: "QQQ", color: CRYPTO_PALETTES.QQQBUSDT.color, pts: qqqPts },
       { name: "SPY", color: CRYPTO_PALETTES.SPYBUSDT.color, pts: spyPts },
+      { name: "NVDA", color: CRYPTO_PALETTES.NVDABUSDT.color, pts: nvdaPts },
+      { name: "ANTB", color: CRYPTO_PALETTES.ANTBUSDT.color, pts: antPts },
     ],
-    [spotPts, xautPts, btcPts, ethPts, qqqPts, spyPts],
+    [spotPts, xautPts, btcPts, ethPts, qqqPts, spyPts, nvdaPts, antPts],
   );
   const cmpOption = useMemo(() => buildCompareOption(cmpSeries), [cmpSeries]);
 
@@ -168,6 +189,8 @@ export default function App() {
   const ethStats = useMemo(() => statsFor(ethPts), [ethPts]);
   const qqqStats = useMemo(() => statsFor(qqqPts), [qqqPts]);
   const spyStats = useMemo(() => statsFor(spyPts), [spyPts]);
+  const nvdaStats = useMemo(() => statsFor(nvdaPts), [nvdaPts]);
+  const antStats = useMemo(() => statsFor(antPts), [antPts]);
 
   const error = (
     [
@@ -177,6 +200,8 @@ export default function App() {
       ["ETH", eth.error],
       ["QQQ", qqq.error],
       ["SPY", spy.error],
+      ["NVDA", nvda.error],
+      ["ANTB", ant.error],
       ["溢价", prem.error],
     ] as [string, string | null][]
   )
@@ -195,6 +220,8 @@ export default function App() {
   const ethRow = klineRow(ethPts);
   const qqqRow = klineRow(qqqPts);
   const spyRow = klineRow(spyPts);
+  const nvdaRow = klineRow(nvdaPts);
+  const antRow = klineRow(antPts);
 
   return (
     <main className="wrap">
@@ -235,6 +262,8 @@ export default function App() {
         <StatsRow items={ethStats} label="ETH" labelColor={CRYPTO_PALETTES.ETHUSDT.color} />
         <StatsRow items={qqqStats} label="QQQ" labelColor={CRYPTO_PALETTES.QQQBUSDT.color} />
         <StatsRow items={spyStats} label="SPY" labelColor={CRYPTO_PALETTES.SPYBUSDT.color} />
+        <StatsRow items={nvdaStats} label="NVDA" labelColor={CRYPTO_PALETTES.NVDABUSDT.color} />
+        <StatsRow items={antStats} label="ANTB" labelColor={CRYPTO_PALETTES.ANTBUSDT.color} />
         <EChart option={cmpOption} />
       </div>
 
@@ -258,7 +287,10 @@ export default function App() {
         />
       </div>
 
-      <SubHeader title="US Stock" note="币安 1 分钟 K 线 · 代币化 ETF（QQQ / SPY）" />
+      <SubHeader
+        title="US Stock"
+        note="币安 1 分钟 K 线 · 代币化 ETF / 股票（QQQ / SPY / NVDA / ANTB）"
+      />
       <div className="grid-2">
         <SymCard
           title="QQQ / USDT"
@@ -275,6 +307,22 @@ export default function App() {
           color={spyRow.color}
           stats={spyStats}
           option={spyOption}
+        />
+        <SymCard
+          title="NVDA / USDT"
+          price={nvdaRow.price}
+          delta={nvdaRow.delta}
+          color={nvdaRow.color}
+          stats={nvdaStats}
+          option={nvdaOption}
+        />
+        <SymCard
+          title="ANTB / USDT"
+          price={antRow.price}
+          delta={antRow.delta}
+          color={antRow.color}
+          stats={antStats}
+          option={antOption}
         />
       </div>
 

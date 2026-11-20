@@ -3,7 +3,7 @@
 Track spot gold, XAUT (Tether Gold), BTC, and ETH into SQLite, with a live web dashboard.
 
 - Polls live gold spot quotes from the upstream API used by cngold.org every 30 seconds.
-- Streams 1-minute klines for XAUTUSDT, BTCUSDT, ETHUSDT, QQQBUSDT, and SPYBUSDT from Binance over a single combined WebSocket, with REST backfill of the last 3 days.
+- Streams 1-minute klines for XAUTUSDT, BTCUSDT, ETHUSDT, QQQBUSDT, SPYBUSDT, NVDABUSDT, and ANTBUSDT from Binance over a single combined WebSocket, with REST backfill of the last 3 days.
 - Records XAUT/spot premium snapshots alongside the raw prices.
 - Stores everything in a local SQLite database (`gold_price.db`).
 - Serves a self-contained dashboard (React + ECharts) on `http://127.0.0.1:8080` with time-range selection (3h/8h/24h/7d/30d/all).

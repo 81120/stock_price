@@ -37,7 +37,7 @@ const PREM: Palette = {
 };
 
 export const CRYPTO_PALETTES: Record<
-  "BTCUSDT" | "ETHUSDT" | "QQQBUSDT" | "SPYBUSDT",
+  "BTCUSDT" | "ETHUSDT" | "QQQBUSDT" | "SPYBUSDT" | "NVDABUSDT" | "ANTBUSDT",
   Palette
 > = {
   BTCUSDT: {
@@ -59,6 +59,16 @@ export const CRYPTO_PALETTES: Record<
     color: "#a78bfa",
     areaTop: "rgba(167,139,250,0.35)",
     areaBottom: "rgba(167,139,250,0.02)",
+  },
+  NVDABUSDT: {
+    color: "#4ade80",
+    areaTop: "rgba(74,222,128,0.35)",
+    areaBottom: "rgba(74,222,128,0.02)",
+  },
+  ANTBUSDT: {
+    color: "#fb7185",
+    areaTop: "rgba(251,113,133,0.35)",
+    areaBottom: "rgba(251,113,133,0.02)",
   },
 };
 
