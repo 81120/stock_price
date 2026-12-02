@@ -1,14 +1,10 @@
-(** Parsing of the upstream quote API's JSONP response into {!t} values. *)
-
 open Core
 
-(** A live quote as reported by the upstream API. Price fields are kept as
-    strings exactly as returned by the API. *)
 type t =
   { code : string
   ; show_name : string
   ; unit_ : string
-  ; time : int (** Quote timestamp, milliseconds since the Unix epoch. *)
+  ; time : int
   ; open_today : string
   ; close_yesterday : string
   ; highest_today : string
@@ -24,8 +20,6 @@ let preview (json : Yojson.Basic.t) : string =
   String.prefix s 80
 ;;
 
-(* Accept strings and bare numbers: the upstream API usually returns prices as
-   JSON strings, but be tolerant if it ever returns numbers. *)
 let string_field ~key (json : Yojson.Basic.t) : string =
   match Yojson.Basic.Util.member key json with
   | `String s -> s
@@ -43,9 +37,6 @@ let int_field ~key (json : Yojson.Basic.t) : int =
     raise (Failure (sprintf "field %s: expected an integer, got %s" key (preview other)))
 ;;
 
-(* The endpoint answers with a JSONP-ish wrapper:
-     var quote_json = {"JO_92233":{...},...}
-   Strip the wrapper and any trailing semicolon, then decode. *)
 let wrapper = "var quote_json = "
 
 let unwrap (body : string) : string =

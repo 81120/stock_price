@@ -1,38 +1,33 @@
-(** A web dashboard showing the changing trend of stored quotes. *)
-
 open Core
 open Eio.Std
 
-let default_limit = 500
-let max_limit = 10000
+let default_points = 600
+let max_points = 2000
 
-(* Parse the [limit] query parameter, clamped to [1, max_limit]. *)
-let parse_limit (query : string) : int =
-  let limit =
+let parse_points (query : string) : int =
+  let points =
     List.find_map (String.split query ~on:'&') ~f:(fun kv ->
       match String.lsplit2 kv ~on:'=' with
-      | Some ("limit", v) -> Int.of_string_opt v
+      | Some ("points", v) -> Int.of_string_opt v
       | _ -> None)
   in
-  match limit with
-  | Some n when n > 0 -> Int.min n max_limit
-  | _ -> default_limit
+  match points with
+  | Some n when n > 0 -> Int.min n max_points
+  | _ -> default_points
 ;;
 
-(* Parse the [since] query parameter as epoch milliseconds, if present. *)
 let parse_since (query : string) : int option =
   List.find_map (String.split query ~on:'&') ~f:(fun kv ->
-      match String.lsplit2 kv ~on:'=' with
-      | Some ("since", v) -> Int.of_string_opt v
-      | _ -> None)
+    match String.lsplit2 kv ~on:'=' with
+    | Some ("since", v) -> Int.of_string_opt v
+    | _ -> None)
 ;;
 
-(* Parse the [symbol] query parameter, if present. *)
 let parse_symbol (query : string) : string option =
   List.find_map (String.split query ~on:'&') ~f:(fun kv ->
-      match String.lsplit2 kv ~on:'=' with
-      | Some ("symbol", v) when not (String.is_empty v) -> Some v
-      | _ -> None)
+    match String.lsplit2 kv ~on:'=' with
+    | Some ("symbol", v) when not (String.is_empty v) -> Some v
+    | _ -> None)
 ;;
 
 let api_json (samples : Store.sample list) : string =
@@ -76,8 +71,7 @@ let klines_json (klines : Store.kline list) : string =
       ; "closed", `Bool k.Store.closed
       ]
   in
-  Yojson.Basic.to_string
-    (`Assoc [ "klines", `List (List.map klines ~f:kline_json) ])
+  Yojson.Basic.to_string (`Assoc [ "klines", `List (List.map klines ~f:kline_json) ])
 ;;
 
 let premiums_json (premiums : Store.premium list) : string =
@@ -94,8 +88,14 @@ let premiums_json (premiums : Store.premium list) : string =
     (`Assoc [ "premiums", `List (List.map premiums ~f:premium_json) ])
 ;;
 
-(* Serve the dashboard page and the JSON API backed by the store. *)
-let handler ~(db : Store.t) ~code ~(kline_symbols : string list) _conn (req : Http.Request.t) _body =
+let handler
+      ~(db : Store.t)
+      ~code
+      ~(kline_symbols : string list)
+      _conn
+      (req : Http.Request.t)
+      _body
+  =
   let resource = Http.Request.resource req in
   let path, query =
     match String.lsplit2 resource ~on:'?' with
@@ -115,13 +115,13 @@ let handler ~(db : Store.t) ~code ~(kline_symbols : string list) _conn (req : Ht
   | `GET, "/" ->
     respond ~status:`OK ~content_type:"text/html; charset=utf-8" ~body:Dashboard.html
   | `GET, "/api/quotes" ->
-    let limit = parse_limit query in
+    let points = parse_points query in
     let since = parse_since query in
-    (match Store.recent db ~code ~limit ?since () with
+    (match Store.recent db ~code ~points ?since () with
      | Ok samples -> respond_json ~status:`OK (api_json samples)
      | Error error -> respond_error ~status:`Internal_server_error error)
   | `GET, "/api/klines" ->
-    let limit = parse_limit query in
+    let points = parse_points query in
     let since = parse_since query in
     let default_symbol =
       match kline_symbols with
@@ -134,22 +134,20 @@ let handler ~(db : Store.t) ~code ~(kline_symbols : string list) _conn (req : Ht
       respond_error
         ~status:`Not_found
         (Error.of_string (sprintf "unknown kline symbol: %s" symbol))
-    else
-      (match Store.klines db ~symbol ~ival:"1m" ~limit ?since () with
-       | Ok klines -> respond_json ~status:`OK (klines_json klines)
-       | Error error -> respond_error ~status:`Internal_server_error error)
+    else (
+      match Store.klines db ~symbol ~ival:"1m" ~points ?since () with
+      | Ok klines -> respond_json ~status:`OK (klines_json klines)
+      | Error error -> respond_error ~status:`Internal_server_error error)
   | `GET, "/api/premium" ->
-    let limit = parse_limit query in
+    let points = parse_points query in
     let since = parse_since query in
-    (match Store.premiums db ~limit ?since () with
+    (match Store.premiums db ~points ?since () with
      | Ok premiums -> respond_json ~status:`OK (premiums_json premiums)
      | Error error -> respond_error ~status:`Internal_server_error error)
   | _ ->
     respond ~status:`Not_found ~content_type:"text/plain; charset=utf-8" ~body:"not found"
 ;;
 
-(* [run ~net ~db ~code ~kline_symbols ~port] serves the dashboard on
-   127.0.0.1:port. Never returns. *)
 let run ~net ~db ~code ~(kline_symbols : string list) ~port () =
   Switch.run (fun sw ->
     let socket =

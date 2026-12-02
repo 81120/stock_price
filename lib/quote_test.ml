@@ -1,5 +1,3 @@
-(** Unit tests for {!Quote} parsing. *)
-
 open Core
 
 let%test_unit _ =
@@ -21,7 +19,6 @@ let%test_unit _ =
     assert (String.equal t.Quote.price_delta_ratio "0.66")
 ;;
 
-(* Bare JSON numbers are accepted where the API usually sends strings. *)
 let%test_unit _ =
   let body =
     {|var quote_json = {"JO_92233":{"showName":"Gold","unit":"USD/oz","time":1738000000000,"q1":"1","q2":"2","q3":"3","q4":"4","q5":582.3,"q70":"5","q80":"6"}};|}

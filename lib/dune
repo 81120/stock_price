@@ -29,10 +29,6 @@
   (with-stdout-to
    dashboard.ml
    (progn
-    (echo
-     "(* Generated from the built web/ front-end (web/dist/index.html). Do not edit. *)\n")
-    (echo
-     "(* Run \"make web-build\" (npm --prefix web run build) to refresh it. *)\n")
     (echo "let html = {html|")
     (cat %{dashboard_html})
     (echo "|html}")))))

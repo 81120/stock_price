@@ -1,5 +1,3 @@
-(** Unit tests for the pure parts of the {!Ws} frame codec and handshake. *)
-
 open Core
 
 let%test_unit "frame codec round-trips" =

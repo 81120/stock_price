@@ -19,9 +19,6 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-/** A generic ECharts canvas bound to [option], resizing with its container.
- * Options are re-applied with notMerge on every update, which would reset
- * internal state, so legend toggle selections are captured and re-applied. */
 export default function EChart({ option }: { option: EChartsCoreOption }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init> | null>(null);

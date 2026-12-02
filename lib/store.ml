@@ -1,5 +1,3 @@
-(** SQLite-backed storage of fetched quotes. *)
-
 open Core
 
 type t = { db : Sqlite3.db }
@@ -23,6 +21,8 @@ CREATE TABLE IF NOT EXISTS gold_quotes (
 );
 CREATE INDEX IF NOT EXISTS idx_gold_quotes_quote_time
   ON gold_quotes (quote_time);
+CREATE INDEX IF NOT EXISTS idx_gold_quotes_code_fetched
+  ON gold_quotes (code, fetched_at);
 CREATE TABLE IF NOT EXISTS binance_klines (
   symbol          TEXT    NOT NULL,
   ival            TEXT    NOT NULL,
@@ -59,8 +59,6 @@ let insert_sql =
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)|sql}
 ;;
 
-(* [check_rc] raises on any SQLite return code other than [OK] and [DONE],
-   keeping the sqlite3-ocaml idiom of exceptions inside a [try_with] boundary. *)
 let check_rc (db : Sqlite3.db) (rc : Sqlite3.Rc.t) : unit =
   match rc with
   | Sqlite3.Rc.OK | Sqlite3.Rc.DONE -> ()
@@ -114,18 +112,24 @@ let insert (t : t) (quote : Quote.t) ~fetched_at () : unit Or_error.t =
     [%sexp_of: Quote.t * int]
 ;;
 
-let recent_sql =
-  {sql|SELECT code, show_name, unit, quote_time, fetched_at,
-         open_today, close_yesterday, highest_today, lowest_today,
-         current_price, price_delta, price_delta_ratio
-  FROM gold_quotes WHERE code = ? ORDER BY id DESC LIMIT ?|sql}
+let recent_bounds_sql =
+  {sql|SELECT COUNT(*), MIN(fetched_at), MAX(fetched_at)
+  FROM gold_quotes WHERE code = ? AND fetched_at >= ?|sql}
 ;;
 
-let recent_since_sql =
+let recent_raw_sql =
   {sql|SELECT code, show_name, unit, quote_time, fetched_at,
          open_today, close_yesterday, highest_today, lowest_today,
          current_price, price_delta, price_delta_ratio
   FROM gold_quotes WHERE code = ? AND fetched_at >= ? ORDER BY id DESC LIMIT ?|sql}
+;;
+
+let recent_thinned_sql =
+  {sql|SELECT code, show_name, unit, quote_time, MAX(fetched_at),
+         open_today, close_yesterday, highest_today, lowest_today,
+         current_price, price_delta, price_delta_ratio
+  FROM gold_quotes WHERE code = ? AND fetched_at >= ?
+  GROUP BY (fetched_at - ?) / ? ORDER BY 5 DESC|sql}
 ;;
 
 type sample =
@@ -133,19 +137,63 @@ type sample =
   ; fetched_at : int
   }
 
-(* [column_int] reads an INTEGER column; SQLite integers read as 64-bit, and
-   our millisecond timestamps always fit in an OCaml int anyway. *)
 let column_int (stmt : Sqlite3.stmt) (i : int) : int =
   Option.value (Int64.to_int (Sqlite3.column_int64 stmt i)) ~default:0
 ;;
 
-let recent (t : t) ~code ~limit ?since () : sample list Or_error.t =
+let scalar3 (t : t) (sql : string) ~(params : (int * Sqlite3.Data.t) list) ()
+  : int * int * int
+  =
+  let stmt = Sqlite3.prepare t.db sql in
+  let result =
+    List.iter params ~f:(fun (idx, data) -> check_rc t.db (Sqlite3.bind stmt idx data));
+    match Sqlite3.step stmt with
+    | Sqlite3.Rc.ROW -> column_int stmt 0, column_int stmt 1, column_int stmt 2
+    | rc ->
+      check_rc t.db rc;
+      0, 0, 0
+  in
+  ignore (Sqlite3.finalize stmt);
+  result
+;;
+
+let bucket_ms ~(min_t : int) ~(max_t : int) ~(points : int) : int =
+  let span = Int.max 1 (max_t - min_t + 1) in
+  Int.max 1 ((span + points - 1) / points)
+;;
+
+let bind_all (t : t) (stmt : Sqlite3.stmt) (params : (int * Sqlite3.Data.t) list) : unit =
+  List.iter params ~f:(fun (idx, data) -> check_rc t.db (Sqlite3.bind stmt idx data))
+;;
+
+let recent (t : t) ~code ~points ?since () : sample list Or_error.t =
+  let points = Int.max 1 points in
+  let since_ms = Option.value since ~default:0 in
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
-       let sql, limit_idx =
-         match since with
-         | Some _ -> recent_since_sql, 3
-         | None -> recent_sql, 2
+       let count, min_t, max_t =
+         scalar3
+           t
+           recent_bounds_sql
+           ~params:
+             [ 1, Sqlite3.Data.TEXT code; 2, Sqlite3.Data.INT (Int64.of_int since_ms) ]
+           ()
+       in
+       let sql, params =
+         if count <= points
+         then
+           ( recent_raw_sql
+           , [ 1, Sqlite3.Data.TEXT code
+             ; 2, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 3, Sqlite3.Data.INT (Int64.of_int points)
+             ] )
+         else
+           ( recent_thinned_sql
+           , [ 1, Sqlite3.Data.TEXT code
+             ; 2, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 3, Sqlite3.Data.INT (Int64.of_int min_t)
+             ; 4, Sqlite3.Data.INT (Int64.of_int (bucket_ms ~min_t ~max_t ~points))
+             ] )
        in
        let stmt = Sqlite3.prepare t.db sql in
        let result =
@@ -166,19 +214,15 @@ let recent (t : t) ~code ~limit ?since () : sample list Or_error.t =
                    ; price_delta = Sqlite3.column_text stmt 10
                    ; price_delta_ratio = Sqlite3.column_text stmt 11
                    }
-                ; fetched_at = column_int stmt 4
-                }
+               ; fetched_at = column_int stmt 4
+               }
              in
              loop (sample :: acc)
            | rc ->
              check_rc t.db rc;
              acc
          in
-         check_rc t.db (Sqlite3.bind_text stmt 1 code);
-         (match since with
-          | Some s -> check_rc t.db (Sqlite3.bind_int64 stmt 2 (Int64.of_int s))
-          | None -> ());
-         check_rc t.db (Sqlite3.bind_int64 stmt limit_idx (Int64.of_int limit));
+         bind_all t stmt params;
          loop []
        in
        ignore (Sqlite3.finalize stmt);
@@ -187,8 +231,6 @@ let recent (t : t) ~code ~limit ?since () : sample list Or_error.t =
     code
     String.sexp_of_t
 ;;
-
-(* ---- Binance klines ---------------------------------------------------- *)
 
 type kline =
   { symbol : string
@@ -223,8 +265,6 @@ let upsert_kline_sql =
     closed = excluded.closed, updated_at = excluded.updated_at|sql}
 ;;
 
-(* [upsert_klines t klines ~now_ms] inserts or refreshes each kline row,
-   rewriting the still-open candle in place via the [ON CONFLICT] clause. *)
 let upsert_klines (t : t) (klines : kline list) ~now_ms : unit Or_error.t =
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
@@ -259,21 +299,75 @@ let upsert_klines (t : t) (klines : kline list) ~now_ms : unit Or_error.t =
     [%sexp_of: (string * string * int) list]
 ;;
 
+let klines_bounds_sql =
+  {sql|SELECT COUNT(*), MIN(open_time), MAX(open_time)
+  FROM binance_klines WHERE symbol = ? AND ival = ? AND open_time >= ?|sql}
+;;
+
 let klines_sql =
   {sql|SELECT symbol, ival, open_time, close_time, o, h, l, c,
-         base_volume, quote_volume, trades, taker_buy_base, taker_buy_quote,
-         closed
+          base_volume, quote_volume, trades, taker_buy_base, taker_buy_quote,
+          closed
   FROM binance_klines WHERE symbol = ? AND ival = ? AND open_time >= ?
   ORDER BY open_time LIMIT ?|sql}
 ;;
 
-(* [klines t ~symbol ~ival ~limit ?since ()] returns up to [limit] klines in
-   chronological order. When [since] is supplied, only klines whose open time
-   is at or after [since] (milliseconds since the Unix epoch) are returned. *)
-let klines (t : t) ~symbol ~ival ~limit ?since () : kline list Or_error.t =
+let klines_thinned_sql =
+  {sql|WITH grp AS (
+  SELECT MIN(open_time) AS first_t, MAX(open_time) AS last_t,
+         MAX(h) AS h, MIN(l) AS l,
+         SUM(base_volume) AS bv, SUM(quote_volume) AS qv,
+         SUM(trades) AS tr, SUM(taker_buy_base) AS tbb,
+         SUM(taker_buy_quote) AS tbq
+  FROM binance_klines
+  WHERE symbol = ?1 AND ival = ?2 AND open_time >= ?3
+  GROUP BY (open_time - ?4) / ?5
+)
+SELECT ?1, ?2, kf.open_time, kc.close_time,
+       kf.o, grp.h, grp.l, kc.c,
+       grp.bv, grp.qv, grp.tr, grp.tbb, grp.tbq,
+       kc.closed
+FROM grp
+JOIN binance_klines kf ON kf.symbol = ?1 AND kf.ival = ?2 AND kf.open_time = grp.first_t
+JOIN binance_klines kc ON kc.symbol = ?1 AND kc.ival = ?2 AND kc.open_time = grp.last_t
+ORDER BY kf.open_time|sql}
+;;
+
+let klines (t : t) ~symbol ~ival ~points ?since () : kline list Or_error.t =
+  let points = Int.max 1 points in
+  let since_ms = Option.value since ~default:0 in
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
-       let stmt = Sqlite3.prepare t.db klines_sql in
+       let count, min_t, max_t =
+         scalar3
+           t
+           klines_bounds_sql
+           ~params:
+             [ 1, Sqlite3.Data.TEXT symbol
+             ; 2, Sqlite3.Data.TEXT ival
+             ; 3, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ]
+           ()
+       in
+       let sql, params =
+         if count <= points
+         then
+           ( klines_sql
+           , [ 1, Sqlite3.Data.TEXT symbol
+             ; 2, Sqlite3.Data.TEXT ival
+             ; 3, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 4, Sqlite3.Data.INT (Int64.of_int points)
+             ] )
+         else
+           ( klines_thinned_sql
+           , [ 1, Sqlite3.Data.TEXT symbol
+             ; 2, Sqlite3.Data.TEXT ival
+             ; 3, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 4, Sqlite3.Data.INT (Int64.of_int min_t)
+             ; 5, Sqlite3.Data.INT (Int64.of_int (bucket_ms ~min_t ~max_t ~points))
+             ] )
+       in
+       let stmt = Sqlite3.prepare t.db sql in
        let result =
          let rec loop acc =
            match Sqlite3.step stmt with
@@ -300,23 +394,16 @@ let klines (t : t) ~symbol ~ival ~limit ?since () : kline list Or_error.t =
              check_rc t.db rc;
              List.rev acc
          in
-         check_rc t.db (Sqlite3.bind_text stmt 1 symbol);
-         check_rc t.db (Sqlite3.bind_text stmt 2 ival);
-         check_rc
-           t.db
-           (Sqlite3.bind_int64 stmt 3 (Int64.of_int (Option.value since ~default:0)));
-         check_rc t.db (Sqlite3.bind_int64 stmt 4 (Int64.of_int limit));
+         bind_all t stmt params;
          loop []
        in
        ignore (Sqlite3.finalize stmt);
        result))
     "Store.klines"
-    (symbol, ival, limit)
-    [%sexp_of: string * string * int]
+    (symbol, ival)
+    [%sexp_of: string * string]
 ;;
 
-(* [latest_kline_open_time t ~symbol ~ival ()] is the newest stored open time,
-   if any kline is stored at all. *)
 let latest_kline_open_time (t : t) ~symbol ~ival () : int option Or_error.t =
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
@@ -342,8 +429,6 @@ let latest_kline_open_time (t : t) ~symbol ~ival () : int option Or_error.t =
     [%sexp_of: string * string]
 ;;
 
-(* [oldest_unclosed_kline_open_time t ~symbol ~ival ()] is the open time of
-   the oldest stored kline still flagged open, if any. *)
 let oldest_unclosed_kline_open_time (t : t) ~symbol ~ival () : int option Or_error.t =
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
@@ -370,8 +455,6 @@ let oldest_unclosed_kline_open_time (t : t) ~symbol ~ival () : int option Or_err
     [%sexp_of: string * string]
 ;;
 
-(* [latest_kline_close t ~symbol ~ival ()] is the closing price of the newest
-   stored kline, if any. *)
 let latest_kline_close (t : t) ~symbol ~ival () : float option Or_error.t =
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
@@ -396,8 +479,6 @@ let latest_kline_close (t : t) ~symbol ~ival () : float option Or_error.t =
     (symbol, ival)
     [%sexp_of: string * string]
 ;;
-
-(* ---- Premium snapshots -------------------------------------------------- *)
 
 type premium =
   { t : int
@@ -434,15 +515,48 @@ let insert_premium (t : t) (p : premium) : unit Or_error.t =
     Int.sexp_of_t
 ;;
 
+let premiums_bounds_sql =
+  {sql|SELECT COUNT(*), MIN(t), MAX(t) FROM premium_snapshots WHERE t >= ?|sql}
+;;
+
 let premiums_sql =
   {sql|SELECT t, xaut, spot, premium, premium_pct
   FROM premium_snapshots WHERE t >= ? ORDER BY t DESC LIMIT ?|sql}
 ;;
 
-let premiums (t : t) ~limit ?since () : premium list Or_error.t =
+let premiums_thinned_sql =
+  {sql|SELECT MAX(t), xaut, spot, premium, premium_pct
+  FROM premium_snapshots WHERE t >= ?
+  GROUP BY (t - ?) / ? ORDER BY 1 DESC|sql}
+;;
+
+let premiums (t : t) ~points ?since () : premium list Or_error.t =
+  let points = Int.max 1 points in
+  let since_ms = Option.value since ~default:0 in
   Or_error.tag_arg
     (Or_error.try_with (fun () ->
-       let stmt = Sqlite3.prepare t.db premiums_sql in
+       let count, min_t, max_t =
+         scalar3
+           t
+           premiums_bounds_sql
+           ~params:[ 1, Sqlite3.Data.INT (Int64.of_int since_ms) ]
+           ()
+       in
+       let sql, params =
+         if count <= points
+         then
+           ( premiums_sql
+           , [ 1, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 2, Sqlite3.Data.INT (Int64.of_int points)
+             ] )
+         else
+           ( premiums_thinned_sql
+           , [ 1, Sqlite3.Data.INT (Int64.of_int since_ms)
+             ; 2, Sqlite3.Data.INT (Int64.of_int min_t)
+             ; 3, Sqlite3.Data.INT (Int64.of_int (bucket_ms ~min_t ~max_t ~points))
+             ] )
+       in
+       let stmt = Sqlite3.prepare t.db sql in
        let result =
          let rec loop acc =
            match Sqlite3.step stmt with
@@ -460,21 +574,16 @@ let premiums (t : t) ~limit ?since () : premium list Or_error.t =
              check_rc t.db rc;
              acc
          in
-         check_rc
-           t.db
-           (Sqlite3.bind_int64 stmt 1 (Int64.of_int (Option.value since ~default:0)));
-         check_rc t.db (Sqlite3.bind_int64 stmt 2 (Int64.of_int limit));
+         bind_all t stmt params;
          loop []
        in
        ignore (Sqlite3.finalize stmt);
        result))
     "Store.premiums"
-    limit
+    points
     Int.sexp_of_t
 ;;
 
-(* [latest_spot_price t ()] is the most recent spot price parsed from the
-   [gold_quotes] table, if any quote is stored. *)
 let latest_spot_price (t : t) () : float option Or_error.t =
   Or_error.tag_arg
     (Or_error.try_with (fun () ->

@@ -4,7 +4,6 @@ import EChart from "../chart/EChart";
 import PriceRow from "./PriceRow";
 import StatsRow from "./StatsRow";
 
-/** A compact side-by-side card: symbol header, small price row, stats, chart. */
 export default function SymCard({
   title,
   note,

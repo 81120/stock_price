@@ -1,9 +1,5 @@
-(** Unit tests for {!Binance} WebSocket-event parsing. *)
-
 open Core
 
-(* A sample combined-stream kline event, as pushed by
-   wss://data-stream.binance.vision/stream?streams=xautusdt@kline_1m. *)
 let%test_module "parse_ws_kline" =
   (module struct
     let event =

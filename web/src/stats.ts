@@ -1,6 +1,5 @@
 import { deltaColor } from "./colors";
 
-/** Detailed statistics for one chart window, computed over its drawn points. */
 export interface SeriesStats {
   min: number;
   max: number;
@@ -9,8 +8,6 @@ export interface SeriesStats {
   slopePerHour: number | null;
 }
 
-/** One metric chip shown under a chart. [title] carries the calculation
- * method and is displayed on hover. */
 export interface StatItem {
   label: string;
   value: string;
@@ -18,11 +15,6 @@ export interface StatItem {
   title: string;
 }
 
-/** Compute window statistics from parallel time (epoch ms) and value arrays.
- * Returns null for an empty window. Formulas:
- * - stdDev (σ)     = √(Σ(xᵢ−μ)² / N)
- * - changePct      = (x_N − x_1) / |x_1| × 100
- * - slopePerHour   = least-squares slope of x against t, scaled to per hour */
 export function seriesStats(ts: number[], values: number[]): SeriesStats | null {
   const n = values.length;
   if (n === 0 || ts.length !== n) return null;
@@ -60,8 +52,6 @@ export function seriesStats(ts: number[], values: number[]): SeriesStats | null 
   };
 }
 
-/** Build the standard metric chips for one chart window; [digits] is the
- * decimal precision of price-like values. */
 export function statsFor(pts: { t: number; p: number }[], digits = 2): StatItem[] {
   const s = seriesStats(
     pts.map((d) => d.t),

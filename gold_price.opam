@@ -8,24 +8,24 @@ SQLite database. Built with Jane Street's Core and Eio.
 maintainer: ["leo"]
 authors: ["leo"]
 depends: [
-  "ocaml" {>= "5.2"}
-  "dune" {>= "3.0"}
-  "core" {>= "v0.17"}
-  "core_unix" {>= "v0.17"}
-  "eio" {>= "1.6"}
-  "eio_main" {>= "1.6"}
-  "cohttp-eio" {>= "6.3"}
-  "uri"
-  "http"
-  "base64"
-  "tls" {>= "2.1"}
-  "tls-eio" {>= "2.1"}
-  "mirage-crypto-rng"
-  "x509"
-  "domain-name"
-  "sqlite3" {>= "5.4"}
-  "yojson" {>= "3.0"}
-  "ocamlformat" {= "0.29.0" & dev}
+  "ocaml" {>= "5.5"}
+  "dune" {>= "3.25"}
+  "core" {>= "v0.17.2"}
+  "core_unix" {>= "v0.17.1"}
+  "eio" {>= "1.7"}
+  "eio_main" {>= "1.7"}
+  "cohttp-eio" {>= "6.3.0"}
+  "uri" {>= "4.4.0"}
+  "http" {>= "6.3.0"}
+  "base64" {>= "3.5.2"}
+  "tls" {>= "2.1.5"}
+  "tls-eio" {>= "2.1.5"}
+  "mirage-crypto-rng" {>= "2.4.1"}
+  "x509" {>= "1.2.0"}
+  "domain-name" {>= "0.5.0"}
+  "sqlite3" {>= "5.4.2"}
+  "yojson" {>= "3.0.0"}
+  "ocamlformat" {= "0.30.0" & dev}
 ]
 build: [
   ["dune" "build" "-p" name "-j" jobs]

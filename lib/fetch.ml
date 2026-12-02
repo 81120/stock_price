@@ -1,5 +1,3 @@
-(** Fetching live quotes over HTTP from the upstream gold-quote API. *)
-
 open Core
 open Eio.Std
 
@@ -15,9 +13,6 @@ let url ~code ~now_ms : string =
   |> Uri.to_string
 ;;
 
-(* [fetch ~client ~code ~now_ms] fetches and parses the live quote for [code].
-   Each call runs on its own switch, so the underlying TCP connection is
-   closed as soon as the response has been consumed. *)
 let fetch ~(client : Cohttp_eio.Client.t) ~code ~now_ms : Quote.t Or_error.t =
   Or_error.tag_arg
     (Switch.run (fun sw ->

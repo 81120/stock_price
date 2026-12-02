@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { fetchKlines, fetchPremium, fetchQuotes } from "./api";
 import {
-  LIMIT,
+  POINTS,
   REFRESH_MS,
   downsample,
   rangeSinceMs,
@@ -53,7 +53,6 @@ function toKPt(k: Kline): KPt {
   return { t: k.t, p: k.c, k };
 }
 
-/* Latest kline close and its change since the start of the drawn window. */
 function klineRow(kpts: KPt[]): PriceDelta {
   if (kpts.length === 0) return EMPTY_ROW;
   const last = kpts[kpts.length - 1];
@@ -68,7 +67,6 @@ function klineRow(kpts: KPt[]): PriceDelta {
   };
 }
 
-/* Latest premium snapshot (XAUT − spot). */
 function premiumRow(ppts: PPt[]): PriceDelta {
   if (ppts.length === 0) return EMPTY_ROW;
   const last = ppts[ppts.length - 1];
@@ -84,39 +82,39 @@ export default function App() {
   const [range, setRange] = useState<RangeKey>("all");
 
   const quotesFetcher = useCallback(
-    () => fetchQuotes({ limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchQuotes({ points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const xautFetcher = useCallback(
-    () => fetchKlines(XAUT, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(XAUT, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const btcFetcher = useCallback(
-    () => fetchKlines(BTC, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(BTC, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const ethFetcher = useCallback(
-    () => fetchKlines(ETH, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(ETH, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const qqqFetcher = useCallback(
-    () => fetchKlines(QQQ, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(QQQ, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const spyFetcher = useCallback(
-    () => fetchKlines(SPY, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(SPY, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const nvdaFetcher = useCallback(
-    () => fetchKlines(NVDA, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(NVDA, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const antFetcher = useCallback(
-    () => fetchKlines(ANT, { limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchKlines(ANT, { points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
   const premFetcher = useCallback(
-    () => fetchPremium({ limit: LIMIT, since: rangeSinceMs(range) }),
+    () => fetchPremium({ points: POINTS, since: rangeSinceMs(range) }),
     [range],
   );
 

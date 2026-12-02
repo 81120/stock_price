@@ -1,7 +1,5 @@
 import type { StatItem } from "../stats";
 
-/** A row of metric chips summarizing one chart window; hovering a chip shows
- * its calculation method. */
 export default function StatsRow({
   items,
   label,

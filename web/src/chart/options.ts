@@ -11,7 +11,6 @@ const C = {
   guide: "#475569",
 };
 
-/** Line + area-gradient colors for one chart. */
 export interface Palette {
   color: string;
   areaTop: string;
@@ -76,7 +75,6 @@ const SPAN_24H = 24 * 36e5;
 
 const axisFmtFor = (span: number) => (span > SPAN_24H ? axisFmt24 : timeFmt);
 
-/* Price scale bounds with 8% padding, mirroring the old scales() helper. */
 function priceBounds(values: number[]): { minP: number; maxP: number } {
   let minP = Infinity;
   let maxP = -Infinity;
@@ -90,8 +88,6 @@ function priceBounds(values: number[]): { minP: number; maxP: number } {
   return { minP: minP - pad, maxP: maxP + pad };
 }
 
-/* Like [priceBounds] but the range always contains zero (premium / percent
- * charts), so the zero line stays visible. */
 function zeroBounds(values: number[]): { minP: number; maxP: number } {
   let minP = 0;
   let maxP = 0;
@@ -106,7 +102,6 @@ function zeroBounds(values: number[]): { minP: number; maxP: number } {
 
 const fmtPct = (v: number) => (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
 
-/* A dashed zero guide line for premium / percent charts. */
 const zeroMarkLine = {
   symbol: "none",
   label: { show: true, position: "end" as const, formatter: "0", color: C.axis, fontSize: 11 },
@@ -114,7 +109,6 @@ const zeroMarkLine = {
   data: [{ yAxis: 0 }],
 };
 
-/* Common tooltip / axis chrome for every chart. */
 const tooltipBase = {
   trigger: "axis",
   backgroundColor: "#0b1220",
@@ -154,7 +148,6 @@ function areaGradient(p: Palette) {
   };
 }
 
-/* Rows shown for one kline point in a tooltip (shared by XAUT and crypto). */
 function klineTooltipRows(d: KPt): string[] {
   return [
     `收盘: <b>${d.p.toFixed(2)}</b>${d.k.closed ? "" : "（未收盘）"}`,
@@ -172,8 +165,6 @@ interface SinglePanelSpec {
   markLine?: typeof zeroMarkLine;
 }
 
-/* Build a single-grid option: one line + area series with 最高/最低 marks and
- * a custom tooltip. */
 function buildSinglePanel(spec: SinglePanelSpec): EChartsCoreOption {
   const { ts, prices } = spec;
   const span = ts.length > 1 ? ts[ts.length - 1]! - ts[0]! : 0;
@@ -219,7 +210,6 @@ function buildSinglePanel(spec: SinglePanelSpec): EChartsCoreOption {
   };
 }
 
-/* Spot gold: single-panel price chart from stored quotes. */
 export function buildOption(points: Pt[]): EChartsCoreOption {
   return buildSinglePanel({
     ts: points.map((d) => d.t),
@@ -233,7 +223,6 @@ export function buildOption(points: Pt[]): EChartsCoreOption {
   });
 }
 
-/* A single-panel price chart for one kline series (crypto symbols and XAUT). */
 export function buildCryptoOption(cpts: KPt[], palette: Palette): EChartsCoreOption {
   return buildSinglePanel({
     ts: cpts.map((d) => d.t),
@@ -244,12 +233,10 @@ export function buildCryptoOption(cpts: KPt[], palette: Palette): EChartsCoreOpt
   });
 }
 
-/* XAUT (Tether Gold): kline chart in the teal XAUT palette. */
 export function buildXautOption(kpts: KPt[]): EChartsCoreOption {
   return buildCryptoOption(kpts, XAUT);
 }
 
-/* XAUT premium over spot gold: single panel around a zero line. */
 export function buildPremiumOption(ppts: PPt[]): EChartsCoreOption {
   return buildSinglePanel({
     ts: ppts.map((d) => d.t),
@@ -268,7 +255,6 @@ export function buildPremiumOption(ppts: PPt[]): EChartsCoreOption {
   });
 }
 
-/* Rebase a [t, price] series to ±% from its first point. */
 function rebase(data: [number, number][]): [number, number][] {
   if (data.length === 0) return [];
   const base = data[0][1];
@@ -276,10 +262,6 @@ function rebase(data: [number, number][]): [number, number][] {
   return data.map(([t, p]) => [t, ((p - base) / base) * 100]);
 }
 
-/* Index of the sample whose timestamp is nearest to [t] (binary search over
- * ascending times); -1 for empty data. The compare tooltip needs this because
- * echarts only passes the series nearest to the pointer in axis-trigger
- * params, while the four series have non-aligned timestamps. */
 function nearestIndex(data: [number, number][], t: number): number {
   if (data.length === 0) return -1;
   let lo = 0;
@@ -293,16 +275,12 @@ function nearestIndex(data: [number, number][], t: number): number {
   return lo;
 }
 
-/* One series of the normalized-compare chart: [name]/[color] for the legend,
- * [pts] the raw drawn points rebased to ±% from the window start. */
 export interface CompareSeries {
   name: string;
   color: string;
   pts: { t: number; p: number }[];
 }
 
-/* All series rebased to ±% from the start of the window, so relative moves
- * across differently-priced symbols are immediately comparable. */
 export function buildCompareOption(series: CompareSeries[]): EChartsCoreOption {
   const rebased = series.map((s) => ({
     ...s,

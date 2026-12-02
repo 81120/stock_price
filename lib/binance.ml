@@ -1,11 +1,6 @@
-(** Binance public market-data REST API (HTTPS, market data only — no API
-    key required). *)
-
 open Core
 open Eio.Std
 
-(* Binance market-data-only host; mirrors [api.binance.com] for public
-   endpoints without requiring API key access. *)
 let base_host = "data-api.binance.vision"
 let page_limit = 1000
 
@@ -25,9 +20,6 @@ let url ~symbol ~ival ~start_time ~end_time : string =
   |> Uri.to_string
 ;;
 
-(* Binance encodes numbers inconsistently across fields (integers as JSON
-   numbers, prices as strings), so accept any of the three spellings.
-   Timestamps fit comfortably in an OCaml int. *)
 let num (json : Yojson.Basic.t) : float =
   match json with
   | `Int i -> Float.of_int i
@@ -86,20 +78,12 @@ let parse_kline
   | _ -> raise_s [%message "binance: malformed kline" ~json:(Yojson.Basic.to_string json)]
 ;;
 
-(* [assoc json name] extracts a field from a JSON object, if [json] is an
-   object containing [name]. *)
 let assoc (json : Yojson.Basic.t) (name : string) : Yojson.Basic.t option =
   match json with
   | `Assoc fields -> List.Assoc.find fields ~equal:String.equal name
   | _ -> None
 ;;
 
-(* [parse_ws_kline data ~ival] converts the payload of a Binance [kline]
-   WebSocket event into a kline, or [None] if [data] is not a kline event of
-   interval [ival]. The symbol ([s]) and interval ([i]) come from the event
-   itself: a combined stream multiplexes several symbols through one
-   connection, so the caller cannot know them. The event's [x] flag decides
-   whether the candle has closed. *)
 let parse_ws_kline (data : Yojson.Basic.t) ~(ival : string) : Store.kline option =
   match assoc data "e", assoc data "s", assoc data "k" with
   | Some (`String "kline"), Some (`String symbol), Some k ->
@@ -152,8 +136,6 @@ let parse_ws_kline (data : Yojson.Basic.t) ~(ival : string) : Store.kline option
   | _ -> None
 ;;
 
-(* Each call runs on its own switch, so the underlying TLS connection is
-   closed as soon as the response has been consumed. *)
 let fetch_klines
       ~(client : Cohttp_eio.Client.t)
       ~symbol
@@ -200,17 +182,10 @@ let fetch_klines
     [%sexp_of: string * string * int * int]
 ;;
 
-(* [backfill] pulls history page by page. Each page starts at [from] (or one
-   interval past the newest stored kline) and advances by the returned rows;
-   a short page means the request reached the present. *)
 let backfill ~(client : Cohttp_eio.Client.t) ~(db : Store.t) ~symbol ~ival ~from ~now_ms
   : int Or_error.t
   =
   let rec loop ~start ~acc =
-    (* Resume from the oldest kline still flagged open: a candle whose close
-       event was lost (stream died mid-candle) keeps stale OHLCV and [closed =
-       0], so it must be re-fetched. The upsert is idempotent, and re-fetching
-       the newest candle is harmless. *)
     let start =
       match Store.oldest_unclosed_kline_open_time db ~symbol ~ival () with
       | Error e -> raise (Error.to_exn e)

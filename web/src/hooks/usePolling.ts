@@ -5,8 +5,6 @@ export interface PollingState<T> {
   error: string | null;
 }
 
-/** Poll [fetcher] immediately and every [intervalMs]; keep the last data on
- * error. Restarts when [fetcher] identity changes (range switch refetches). */
 export function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number): PollingState<T> {
   const [state, setState] = useState<PollingState<T>>({
     data: null,

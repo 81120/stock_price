@@ -58,9 +58,9 @@ dashboard, printing a dashboard URL on startup.
 | Endpoint                     | Description                                        |
 | ---------------------------- | -------------------------------------------------- |
 | `GET /`                      | The dashboard page                                 |
-| `GET /api/quotes`            | Stored spot quotes (`?limit=N&since=MS`)           |
-| `GET /api/klines?symbol=S`   | Stored 1-minute klines (`?limit=N&since=MS`)       |
-| `GET /api/premium`           | Stored XAUT/spot premium snapshots (`?limit=N&since=MS`) |
+| `GET /api/quotes`            | Stored spot quotes (`?points=N&since=MS`)          |
+| `GET /api/klines?symbol=S`   | Stored 1-minute klines (`?points=N&since=MS`)      |
+| `GET /api/premium`           | Stored XAUT/spot premium snapshots (`?points=N&since=MS`) |
 
 ## Development
 

@@ -1,7 +1,7 @@
 import type { Kline, Premium, Quote } from "./types";
 
 export const REFRESH_MS = 5000;
-export const LIMIT = 10000;
+export const POINTS = 600;
 export const MAX_DRAW = 600;
 
 export type RangeKey =
@@ -44,33 +44,28 @@ const RANGE_MS: Record<Exclude<RangeKey, "all">, number> = {
   "3mo": 90 * 864e5,
 };
 
-/** A drawn point: [t] is fetched-at (ms), [p] the parsed price, [q] the raw quote. */
 export interface Pt {
   t: number;
   p: number;
   q: Quote;
 }
 
-/** A drawn kline point: [t] is open time (ms), [p] the close price, [k] the raw kline. */
 export interface KPt {
   t: number;
   p: number;
   k: Kline;
 }
 
-/** A drawn premium point: [t] is snapshot time (ms), [p] the premium, [d] the raw snapshot. */
 export interface PPt {
   t: number;
   p: number;
   d: Premium;
 }
 
-/** The `since` epoch-ms filter for a range, or undefined for "all". */
 export function rangeSinceMs(range: RangeKey): number | undefined {
   return range === "all" ? undefined : Date.now() - RANGE_MS[range];
 }
 
-/** Keep at most [max] points, always keeping the newest one. */
 export function downsample<T>(raw: T[], max = MAX_DRAW): T[] {
   if (raw.length <= max) return raw;
   const step = Math.ceil(raw.length / max);

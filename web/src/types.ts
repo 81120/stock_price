@@ -1,6 +1,3 @@
-/** Types mirroring the JSON produced by lib/web.ml (api_json / klines_json /
- * premiums_json). Note that most numeric quote fields are strings upstream. */
-
 export interface Quote {
   showName: string;
   unit: string;

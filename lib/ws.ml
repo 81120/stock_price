@@ -1,12 +1,7 @@
-(** Minimal RFC 6455 WebSocket client over an Eio flow: enough to connect,
-    send/receive text messages, answer pings, and close. The frame codec is
-    pure and unit-tested; the effectful layer only moves bytes. *)
-
 open Core
 
 exception Closed
 
-(* Opcodes from RFC 6455 section 5.2. *)
 let op_cont = 0x0
 let op_text = 0x1
 let op_close = 0x8
@@ -19,8 +14,6 @@ type t =
   }
 
 let write_string flow s = Eio.Flow.copy_string s flow
-
-(* ---- Handshake ----------------------------------------------------------- *)
 
 let handshake ~host ~path : string =
   let key = Mirage_crypto_rng.generate 16 |> Base64.encode_string in
@@ -37,10 +30,6 @@ let handshake ~host ~path : string =
     key
 ;;
 
-(* A server handshake response: the status line (["HTTP/1.1 101 ..."]) and
-   the headers up to the blank line. We check the status and the presence of
-   an [upgrade: websocket] header, ignoring the [Sec-WebSocket-Accept]
-   checksum. *)
 let check_handshake (status_line : string) (headers : string list) : bool =
   match String.split ~on:' ' status_line with
   | proto :: status :: _ ->
@@ -59,8 +48,6 @@ let check_handshake (status_line : string) (headers : string list) : bool =
   | _ -> false
 ;;
 
-(* [read_handshake r] consumes the status line and headers up to the blank
-   line, returning them. *)
 let read_handshake (r : Eio.Buf_read.t) : string * string list =
   let strip_cr s =
     if String.is_suffix s ~suffix:"\r" then String.drop_suffix s 1 else s
@@ -73,10 +60,6 @@ let read_handshake (r : Eio.Buf_read.t) : string * string list =
   status, headers []
 ;;
 
-(* ---- Frame codec --------------------------------------------------------- *)
-
-(* [parse_header r] reads the fixed two header bytes plus any extended
-   length bytes. Returns (opcode, fin, length, is_masked). *)
 let parse_header (r : Eio.Buf_read.t) : int * bool * int * bool =
   let b0 = Eio.Buf_read.uint8 r in
   let b1 = Eio.Buf_read.uint8 r in
@@ -94,21 +77,14 @@ let parse_header (r : Eio.Buf_read.t) : int * bool * int * bool =
   opcode, fin, len, masked
 ;;
 
-(* [apply_mask] XORs [payload] with the 4-byte [mask], the client-side
-   transformation from RFC 6455 section 5.3. *)
 let apply_mask (mask : string) (payload : string) : string =
   String.init (String.length payload) ~f:(fun i ->
     Char.of_int_exn (Char.to_int payload.[i] lxor Char.to_int mask.[i land 3]))
 ;;
 
-(* [encode_frame] builds a complete (masked) client frame for [opcode] and
-   [payload]. *)
 let encode_frame ~(mask : string) (opcode : int) (payload : string) : string =
   let len = String.length payload in
-  let hdr0 =
-    0x80 lor opcode
-    (* FIN always set *)
-  in
+  let hdr0 = 0x80 lor opcode in
   let hdr1, ext =
     if len < 126
     then 0x80 lor len, ""
@@ -131,8 +107,6 @@ let encode_frame ~(mask : string) (opcode : int) (payload : string) : string =
   Buffer.contents buf
 ;;
 
-(* ---- Connection layer ---------------------------------------------------- *)
-
 let send_control (t : t) opcode payload =
   t.send (encode_frame ~mask:(Mirage_crypto_rng.generate 4) opcode payload)
 ;;
@@ -143,7 +117,6 @@ let send_text (t : t) (s : string) =
   t.send (encode_frame ~mask:(Mirage_crypto_rng.generate 4) op_text s)
 ;;
 
-(* [recv_one] reads one frame and returns its (unmasked) payload. *)
 let recv_one (t : t) : int * bool * string =
   let opcode, fin, len, masked = parse_header t.r in
   let mask = if masked then Eio.Buf_read.take 4 t.r else "" in
@@ -152,8 +125,6 @@ let recv_one (t : t) : int * bool * string =
   opcode, fin, payload
 ;;
 
-(* [recv_text] reads until a complete text message has been reassembled,
-   answering pings and raising [Closed] on a close frame. *)
 let recv_text (t : t) : string =
   let rec loop ~acc =
     match recv_one t with
