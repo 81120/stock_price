@@ -328,8 +328,10 @@ SELECT ?1, ?2, kf.open_time, kc.close_time,
        grp.bv, grp.qv, grp.tr, grp.tbb, grp.tbq,
        kc.closed
 FROM grp
-JOIN binance_klines kf ON kf.symbol = ?1 AND kf.ival = ?2 AND kf.open_time = grp.first_t
-JOIN binance_klines kc ON kc.symbol = ?1 AND kc.ival = ?2 AND kc.open_time = grp.last_t
+CROSS JOIN binance_klines kf
+  ON kf.open_time = grp.first_t AND kf.symbol = ?1 AND kf.ival = ?2
+CROSS JOIN binance_klines kc
+  ON kc.open_time = grp.last_t AND kc.symbol = ?1 AND kc.ival = ?2
 ORDER BY kf.open_time|sql}
 ;;
 
