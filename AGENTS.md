@@ -19,14 +19,14 @@ Guidance for working in this Elixir project (`gold_price`).
    ```
    mix compile --warnings-as-errors
    mix format --check-formatted
-   mix test
+   mix test --no-start
    ```
    Fix every error/warning the build reports. For front-end changes also run `make lint` and `make web-build`.
 
 ## Build commands
 
 - `make dev` — run the dashboard server on `127.0.0.1:8080`.
-- `mix test` — run ExUnit tests.
+- `mix test --no-start` — run ExUnit tests; `--no-start` keeps the supervision tree down, tests start `Store` themselves (in-memory via `db_path: nil`).
 - `make web-build` — build the Vite + React front-end into `priv/static/index.html`.
 - `make web-dev` — Vite dev server on `:5173` (proxies `/api` to `:8080`).
 
@@ -40,4 +40,4 @@ Guidance for working in this Elixir project (`gold_price`).
 - Batch kline upserts run inside `BEGIN`/`COMMIT` on the single `Store` GenServer; all Store callers go through its public API, never raw `GenServer.call`.
 - The HTTP API JSON shapes (`/api/quotes`, `/api/klines`, `/api/premium`) are consumed by `web/src` — keep field names (`showName`, `fetchedAt`, `premiumPct`, `t`/`ct`/`o`/`h`/`l`/`c`/`v`/`closed`) exactly in sync.
 - The dashboard bundle is read from `priv/static/index.html` on every request in `GoldPrice.Web`; rebuild the frontend (`make web-build`) when `web/` changes.
-- `config/test.exs` sets `start_children: false` so `mix test` boots an empty supervision tree; tests start `Store` themselves (in-memory via `db_path: nil`).
+- `mix test --no-start` boots no supervision tree (`--no-start`); tests start `Store` themselves (in-memory via `db_path: nil`).

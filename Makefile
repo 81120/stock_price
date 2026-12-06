@@ -8,9 +8,9 @@ deps:
 dev:
 	mix run --no-halt
 
-# Run ExUnit tests
+# Run ExUnit tests (never starts the application tree)
 test:
-	mix test
+	mix test --no-start
 
 # Build the Vite + React front-end into priv/static/index.html (self-contained)
 web-build:
