@@ -25,13 +25,13 @@ defmodule GoldPrice.MixProject do
   defp deps do
     [
       {:duckdbex, "~> 0.7"},
-      {:req, "~> 0.5"},
+      {:req, "~> 0.7"},
       {:jason, "~> 1.4"},
       {:plug, "~> 1.16"},
       {:bandit, "~> 1.0"},
       {:websockex, "~> 0.5"},
       {:quantum, "~> 3.5"},
-      {:ex_doc, "~> 0.34", only: :dev, runtime: false}
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
   end
 end
