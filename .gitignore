@@ -1,0 +1,23 @@
+# The directory Mix will write compiled artifacts to.
+/_build/
+
+# The directory Mix downloads for dependencies' sources.
+/deps/
+
+# Temporary files, for example, from tests.
+/tmp/
+
+# If the VM crashes, it generates a dump, let's ignore it too.
+erl_crash.dump
+
+# DuckDB database files
+*.duckdb
+*.duckdb.wal
+
+# Frontend
+/web/node_modules/
+/web/dist/
+
+# Package tarball
+gold_price-*.tar
+.elixir_ls/
