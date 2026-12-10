@@ -90,7 +90,7 @@ defmodule GoldPrice.Store do
          open_today, close_yesterday, highest_today, lowest_today,
          current_price, price_delta, price_delta_ratio
   FROM gold_quotes WHERE code = $1 AND fetched_at >= $2
-  ORDER BY id DESC LIMIT $3
+  ORDER BY id LIMIT $3
   """
 
   @recent_thinned_sql """
@@ -100,7 +100,7 @@ defmodule GoldPrice.Store do
   FROM gold_quotes WHERE code = $1 AND fetched_at >= $2
   QUALIFY fetched_at = MAX(fetched_at)
     OVER (PARTITION BY (fetched_at - CAST($3 AS BIGINT)) // CAST($4 AS BIGINT))
-  ORDER BY fetched_at DESC
+  ORDER BY fetched_at
   """
 
   @upsert_kline_sql """
@@ -182,14 +182,14 @@ defmodule GoldPrice.Store do
   @premiums_raw_sql """
   SELECT t, xaut, spot, premium, premium_pct
   FROM premium_snapshots WHERE t >= $1
-  ORDER BY t DESC LIMIT $2
+  ORDER BY t LIMIT $2
   """
 
   @premiums_thinned_sql """
   SELECT t, xaut, spot, premium, premium_pct
   FROM premium_snapshots WHERE t >= $1
   QUALIFY t = MAX(t) OVER (PARTITION BY (t - CAST($2 AS BIGINT)) // CAST($3 AS BIGINT))
-  ORDER BY t DESC
+  ORDER BY t
   """
 
   @latest_spot_price_sql """

@@ -28,7 +28,7 @@ defmodule GoldPrice.StoreTest do
 
     {:ok, samples} = Store.recent_quotes("JO_92233", 10)
     assert length(samples) == 2
-    assert Enum.at(samples, 0).fetched_at == 2000
+    assert Enum.at(samples, 0).fetched_at == 1000
     assert Enum.at(samples, 0).quote.current_price == "2935.1"
 
     {:ok, price} = Store.latest_spot_price()
@@ -125,9 +125,10 @@ defmodule GoldPrice.StoreTest do
 
     {:ok, premiums} = Store.premiums(10)
     assert length(premiums) == 3
-    assert hd(premiums).t == 3000
-    assert hd(premiums).premium_pct == 0.19
-    assert List.last(premiums).premium_pct == 0.17
+    assert hd(premiums).t == 1000
+    assert List.last(premiums).t == 3000
+    assert List.last(premiums).premium_pct == 0.19
+    assert hd(premiums).premium_pct == 0.17
 
     {:ok, thinned} = Store.premiums(1)
     assert length(thinned) == 1
