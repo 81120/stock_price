@@ -1,16 +1,40 @@
-.PHONY: deps dev test web-build web-dev lint format
+.PHONY: deps dev test format format-check lint dialyzer check web-build web-dev web-lint
 
-# Install Elixir dependencies
+# Download and build Erlang dependencies
 deps:
-	mix deps.get
+	rebar3 get-deps
+	rebar3 compile
 
 # Run the dashboard server on http://127.0.0.1:8080
 dev:
-	mix run --no-halt
+	rebar3 shell
 
-# Run ExUnit tests (never starts the application tree)
+# Run EUnit tests
 test:
-	mix test --no-start
+	rebar3 eunit
+
+# Format Erlang sources in place with erlfmt
+format:
+	rebar3 fmt -w
+
+# Verify Erlang sources are erlfmt-clean
+format-check:
+	rebar3 fmt -c
+
+# Style lint (Elvis) and static analysis (Dialyzer)
+lint:
+	rebar3 lint
+	rebar3 dialyzer
+
+dialyzer:
+	rebar3 dialyzer
+
+# Full backend check: format, compile, tests, lint, dialyzer
+check: format-check
+	rebar3 compile
+	rebar3 eunit
+	rebar3 lint
+	rebar3 dialyzer
 
 # Build the Vite + React front-end into priv/static/index.html (self-contained)
 web-build:
@@ -21,12 +45,7 @@ web-build:
 web-dev:
 	npm --prefix web run dev
 
-# Format Elixir code
-format:
-	mix format
-
-# Format-check Elixir + lint and format-check the front-end
-lint:
-	mix format --check-formatted
+# Lint and format-check the front-end
+web-lint:
 	npm --prefix web run lint
 	npm --prefix web run format:check

@@ -1,8 +1,5 @@
-# The directory Mix will write compiled artifacts to.
+# rebar3 build directory
 /_build/
-
-# The directory Mix downloads for dependencies' sources.
-/deps/
 
 # Temporary files, for example, from tests.
 /tmp/
@@ -10,7 +7,12 @@
 # If the VM crashes, it generates a dump, let's ignore it too.
 erl_crash.dump
 
-# DuckDB database files
+# SQLite database files
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Legacy DuckDB database files
 *.duckdb
 *.duckdb.wal
 
@@ -20,4 +22,3 @@ erl_crash.dump
 
 # Package tarball
 gold_price-*.tar
-.elixir_ls/

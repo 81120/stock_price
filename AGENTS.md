@@ -1,43 +1,53 @@
 # AGENTS.md
 
-Guidance for working in this Elixir project (`gold_price`).
+Guidance for working in this pure Erlang project (`gold_price`).
 
 ## Project layout
 
-- `lib/gold_price/` — the application: `store.ex` (DuckDB persistence), `fetcher.ex` (upstream quote API client), `quote.ex` (quote parsing), `binance.ex` (Binance REST klines/backfill), `binance_ws.ex` (Binance combined WebSocket), `scheduler.ex` (Quantum cron scheduler), `jobs.ex` (scheduled business actions), `web.ex` (Plug dashboard + JSON API), `application.ex` (supervision tree).
-- `test/` — ExUnit tests, organized by module (`test/gold_price/*_test.exs`).
+- `src/` — the application: `gold_store.erl` (SQLite persistence), `gold_quote.erl` (quote parsing), `gold_fetcher.erl` (upstream quote API client), `gold_binance.erl` (Binance REST klines/backfill), `gold_binance_ws.erl` (Binance combined WebSocket via gun), `gold_scheduler.erl` (interval job scheduler), `gold_jobs.erl` (scheduled business actions), `gold_web.erl` (cowboy dashboard + JSON API), `gold_price_app.erl` (supervision tree + listener), `gold_sup.erl`, `gold_http.erl` (httpc helpers).
+- `src/gold_types.erl` — shared native records (`#quote{}`, `#kline{}`, `#premium{}`) exported via `-export_record/1`;
+  consumers pull them in with `-import_record(gold_types, [...])`.
+- `test/` — EUnit tests, organized by module (`test/gold_*_tests.erl`).
 - `web/` — Vite + React front-end; the built bundle is served from `priv/static/index.html`.
-- `config/` — compile-time config per Mix env; all knobs live in `config/config.exs`.
+- `config/sys.config` — runtime config; all knobs live here.
 
 ## Required rules
 
-1. Do not write any comments in code. No `# ...` comments, no `@doc`/`@moduledoc` essays — code must be self-explanatory (one-line `@moduledoc` summaries are fine).
-2. Formatting is governed by `.formatter.exs` (line length 80). Run `mix format` after edits; never hand-align code against the formatter.
-3. Follow project conventions: structs for data (`Quote`, `Kline`, `Premium`), `{:ok, _} | {:error, reason}` tuples for fallible operations, no exceptions on expected failure paths.
-4. Read settings via `Application.get_env(:gold_price, ...)` / `fetch_env!` so `config/config.exs` stays the single source of truth.
+1. Do not write any comments in code. No `%% ...` comments, no `@doc` essays — code must be self-explanatory (one-line `-moduledoc` summaries are fine).
+2. Formatting is governed by erlfmt (print width 80, configured in `rebar.config`). Run `rebar3 fmt -w` after edits; never hand-align code against the formatter.
+3. Follow project conventions: records for data (`quote`, `kline`, `premium`), `{ok, _} | {error, reason}` tuples for fallible operations, no exceptions on expected failure paths.
+4. Read settings via `gold_price:env/1,2` (thin wrapper over `application:get_env`) so `config/sys.config` stays the single source of truth.
 5. After updating code, make sure all checks pass before finishing:
    ```
-   mix compile --warnings-as-errors
-   mix format --check-formatted
-   mix test --no-start
+   rebar3 fmt -c
+   rebar3 compile
+   rebar3 eunit
+   rebar3 lint
+   rebar3 dialyzer
    ```
-   Fix every error/warning the build reports. For front-end changes also run `make lint` and `make web-build`.
+   Fix every error/warning the build reports. For front-end changes also run `make web-lint` and `make web-build`.
 
 ## Build commands
 
-- `make dev` — run the dashboard server on `127.0.0.1:8080`.
-- `mix test --no-start` — run ExUnit tests; `--no-start` keeps the supervision tree down, tests start `Store` themselves (in-memory via `db_path: nil`).
+- `make dev` — `rebar3 shell`; the dashboard server runs on `127.0.0.1:8080`.
+- `rebar3 eunit` — run EUnit tests; test fixtures start `gold_store` themselves (in-memory via `{db_path, ":memory:"}`).
+- `rebar3 fmt -w` — rewrite `src/`, `test/` with erlfmt (print width 80); `rebar3 fmt -c` only checks. Plain `rebar3 fmt` prints to stdout without writing.
+- `rebar3 lint` — Elvis style lint (`elvis.config`); `rebar3 dialyzer` — static analysis (`erl_opts` include `warnings_as_errors`, so the compiler itself is the first lint gate).
+- `make check` — format check + compile + eunit + lint + dialyzer in one go.
 - `make web-build` — build the Vite + React front-end into `priv/static/index.html`.
 - `make web-dev` — Vite dev server on `:5173` (proxies `/api` to `:8080`).
 
 ## Conventions
 
-- Scheduling lives in `config/config.exs` as Quantum cron jobs (`config :gold_price, GoldPrice.Scheduler`); second-granularity expressions must use the `{:extended, "*/30 * * * * *"}` tuple form — a bare `"*/30 * * * * *"` string parses minute-first and fires every 30 minutes. Business actions are plain functions in `GoldPrice.Jobs`, never self-scheduling GenServers with `Process.send_after`.
-- Errors: return `{:error, reason}` tuples instead of raising; log-and-continue in pollers (`Logger.warning`), fail fast only in `Store.init`.
-- Timestamps are milliseconds since the Unix epoch, stored as DuckDB `BIGINT` (Elixir `integer`).
-- SQL lives in `store.ex` as named `@..._sql` module attributes; prepared statements are created once in `Store.init` for the hot insert paths, ad-hoc `Duckdbex.query/3` for reads.
-- DuckDB is not SQLite: sequences instead of `AUTOINCREMENT`, `//` integer division, `QUALIFY`/`arg_min`/`arg_max` for bucket thinning, and `CAST($n AS BIGINT)` on prepared-statement parameters that appear only in `GROUP BY`/`QUALIFY` (type inference fails otherwise). Watch out for `SUM(BIGINT)` overflowing into HUGEINT — cast back to `BIGINT`.
-- Batch kline upserts run inside `BEGIN`/`COMMIT` on the single `Store` GenServer; all Store callers go through its public API, never raw `GenServer.call`.
+- Domain data uses OTP 29 native records defined in `gold_types` (experimental language feature): they cannot live in a header, so consumers use `-import_record(gold_types, [...])`, and `gold_types` must be loaded before any external record construction (`gold_price_app:start/2` and test fixtures call `code:ensure_loaded(gold_types)`).
+- Scheduled jobs live in `config/sys.config` under `scheduler_jobs` as `{interval_ms, {M, F, A}}` tuples handled by `gold_scheduler`; business actions are plain functions in `gold_jobs`, never self-scheduling GenServers with `erlang:send_after`.
+- Errors: return `{error, reason}` tuples instead of raising; log-and-continue in pollers (`logger:warning`), fail fast only in `gold_store:init/1`.
+- Timestamps are milliseconds since the Unix epoch, stored as SQLite `INTEGER` (Erlang `integer`).
+- SQL lives in `gold_store.erl` as named `-define(..._SQL, ...)` macros; prepared statements are created once in `gold_store:init/1` for the hot insert paths (`esqlite3:prepare/bind/fetchall/reset` with positional `?` params), ad-hoc `esqlite3:q/3` for reads. esqlite returns `undefined` for SQL NULL and has no boolean bind — store `closed` as 0/1 and convert at the boundary.
+- Batch kline upserts run inside `BEGIN`/`COMMIT` on the single `gold_store` GenServer; all Store callers go through its public API, never raw `gen_server:call`.
+- SQLite specifics: `INTEGER PRIMARY KEY AUTOINCREMENT` instead of sequences, `/` integer division, `ROW_NUMBER() OVER (...)` subqueries with `WHERE rn = 1` for bucket thinning, named `WINDOW` with `FIRST_VALUE`/`LAST_VALUE`/`MAX`/`MIN`/`SUM` for kline bucket aggregation; pragmas `journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000` set in init.
+- Non-ASCII characters in binary literals must use the `/utf8` segment modifier (`<<"伦敦金"/utf8>>`); plain binary string literals truncate codepoints above 255 to their low byte on this toolchain.
 - The HTTP API JSON shapes (`/api/quotes`, `/api/klines`, `/api/premium`) are consumed by `web/src` — keep field names (`showName`, `fetchedAt`, `premiumPct`, `t`/`ct`/`o`/`h`/`l`/`c`/`v`/`closed`) exactly in sync, and keep all series sorted chronologically ascending (oldest first) — the frontend takes the last element as the latest value.
-- The dashboard bundle is read from `priv/static/index.html` on every request in `GoldPrice.Web`; rebuild the frontend (`make web-build`) when `web/` changes.
-- `mix test --no-start` boots no supervision tree (`--no-start`); tests start `Store` themselves (in-memory via `db_path: nil`).
+- JSON encode/decode uses the OTP built-in `json` module; binary keys in maps.
+- The dashboard bundle is read from `priv/static/index.html` on every request in `gold_web`; rebuild the frontend (`make web-build`) when `web/` changes.
+- `rebar3 eunit` starts no supervision tree by default; test fixtures start `gold_store` themselves (in-memory via `{db_path, ":memory:"}`) and stop it in cleanup.

@@ -1,0 +1,198 @@
+-module(gold_binance_ws).
+-moduledoc "Stream Binance 1-minute klines with REST catch-up and fallback polling.".
+
+-behaviour(gen_server).
+
+-import_record(gold_types, [kline]).
+
+-export([start_link/1, child_spec/1, stream_path/1]).
+
+-export([init/1, handle_info/2, handle_call/3, handle_cast/2]).
+
+-define(NAME, ?MODULE).
+
+-define(FALLBACK_AFTER, 5).
+-define(REST_POLL_MS, 10000).
+-define(REST_POLL_ROUNDS, 6).
+-define(BACKOFF_CAP_MS, 60000).
+-define(BACKFILL_MS, 3 * 24 * 60 * 60 * 1000).
+
+start_link(Opts) ->
+    gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
+
+child_spec(_Opts) ->
+    #{
+        id => ?MODULE,
+        start => {?MODULE, start_link, [[]]},
+        restart => permanent,
+        type => worker
+    }.
+
+stream_path(Symbols) ->
+    Streams = lists:join(
+        <<"/">>,
+        [<<(string:lowercase(S))/binary, "@kline_1m">> || S <- Symbols]
+    ),
+
+    iolist_to_binary(["/stream?streams=", Streams]).
+
+init(Opts) ->
+    Symbols = proplists:get_value(symbols, Opts, symbols_env()),
+    Ival = proplists:get_value(
+        ival, Opts, gold_price:env(kline_ival, <<"1m">>)
+    ),
+
+    self() ! connect,
+
+    {ok, #{symbols => Symbols, ival => Ival, failures => 0, conn => undefined}}.
+
+handle_info(connect, State) ->
+    {noreply, open_conn(State)};
+handle_info({gun_up, Conn, _Protocol}, #{conn := Conn} = State) ->
+    Path = stream_path(maps:get(symbols, State)),
+    _ = gun:ws_upgrade(Conn, Path),
+    {noreply, State};
+handle_info(
+    {gun_upgrade, Conn, _StreamRef, _Protocols, _Headers},
+    #{conn := Conn} = State
+) ->
+    catch_up(maps:get(symbols, State)),
+    {noreply, State#{failures => 0}};
+handle_info(
+    {gun_response, Conn, _StreamRef, _Status, _Headers}, #{conn := Conn} = State
+) ->
+    {noreply, on_disconnect(State)};
+handle_info({gun_error, Conn, _StreamRef, _Reason}, #{conn := Conn} = State) ->
+    {noreply, on_disconnect(State)};
+handle_info({gun_ws, Conn, _StreamRef, {text, Msg}}, #{conn := Conn} = State) ->
+    handle_text(Msg, maps:get(ival, State)),
+    {noreply, State};
+handle_info({gun_ws, _Conn, _StreamRef, _Frame}, State) ->
+    {noreply, State};
+handle_info(
+    {gun_down, Conn, _Protocol, _Reason, _Killed, _Unprocessed},
+    #{conn := Conn} = State
+) ->
+    {noreply, on_disconnect(State)};
+handle_info(_Info, State) ->
+    {noreply, State}.
+
+handle_call(_Request, _From, State) ->
+    {reply, {error, unknown_call}, State}.
+
+handle_cast(_Request, State) ->
+    {noreply, State}.
+
+handle_text(Msg, Ival) ->
+    try
+        case json:decode(Msg) of
+            #{<<"data">> := Data} when is_map(Data) ->
+                case gold_binance:parse_ws_kline(Data, Ival) of
+                    #kline{} = Kline ->
+                        _ = gold_store:upsert_klines(
+                            [Kline],
+                            os:system_time(millisecond)
+                        ),
+                        ok;
+                    undefined ->
+                        ok
+                end;
+            _Other ->
+                ok
+        end
+    catch
+        _C:_R:_S ->
+            logger:warning("binance: undecodable ws message")
+    end.
+
+open_conn(State) ->
+    Host = gold_price:env(binance_ws_host, "data-stream.binance.vision"),
+
+    {ok, Conn} = gun:open(
+        Host,
+        443,
+        #{
+            transport => ssl,
+            tls_opts => gold_http:tls_opts(Host),
+            protocols => [http],
+            retry => 0
+        }
+    ),
+
+    State#{conn := Conn}.
+
+on_disconnect(#{failures := Failures0} = State) ->
+    close_conn(maps:get(conn, State)),
+    Failures = Failures0 + 1,
+
+    case Failures >= ?FALLBACK_AFTER of
+        true ->
+            logger:warning(
+                "binance: stream failed ~b times, falling back to REST polling",
+                [?FALLBACK_AFTER]
+            ),
+
+            spawn(fun() -> rest_fallback(self()) end),
+
+            State#{conn => undefined, failures => 0};
+        false ->
+            Backoff = min(
+                ?BACKOFF_CAP_MS, trunc(math:pow(2, Failures - 1) * 1000)
+            ),
+            erlang:send_after(Backoff, self(), connect),
+
+            State#{conn => undefined, failures => Failures}
+    end.
+
+close_conn(undefined) ->
+    ok;
+close_conn(Conn) ->
+    try
+        gun:close(Conn),
+        gun:flush(Conn)
+    catch
+        _C:_R:_S -> ok
+    end.
+
+rest_fallback(WsPid) ->
+    rest_fallback_rounds(WsPid, ?REST_POLL_ROUNDS).
+
+rest_fallback_rounds(WsPid, 0) ->
+    WsPid ! connect,
+    ok;
+rest_fallback_rounds(WsPid, Rounds) ->
+    timer:sleep(?REST_POLL_MS),
+    catch_up(symbols_env()),
+    rest_fallback_rounds(WsPid, Rounds - 1).
+
+catch_up(Symbols) ->
+    Now = os:system_time(millisecond),
+    From = Now - ?BACKFILL_MS,
+
+    lists:foreach(
+        fun(Symbol) ->
+            catch_up_symbol(Symbol, Now, From)
+        end,
+        Symbols
+    ).
+
+catch_up_symbol(Symbol, Now, From) ->
+    Ival = gold_price:env(kline_ival, <<"1m">>),
+
+    try
+        case gold_binance:backfill(Symbol, Ival, From, Now) of
+            {ok, _Count} ->
+                ok;
+            {error, Reason} ->
+                logger:warning("binance: ~s catch-up failed: ~p", [
+                    Symbol, Reason
+                ])
+        end
+    catch
+        C:R:_S ->
+            logger:warning("binance: ~s catch-up crashed: ~p:~p", [Symbol, C, R]),
+            ok
+    end.
+
+symbols_env() ->
+    gold_price:env(kline_symbols).

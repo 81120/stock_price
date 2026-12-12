@@ -1,0 +1,21 @@
+{application, gold_price, [
+    {description, "Track spot gold, XAUT, BTC, and ETH into SQLite with a live web dashboard"},
+    {vsn, "0.1.0"},
+    {registered, [gold_sup, gold_store, gold_binance_ws, gold_scheduler]},
+    {mod, {gold_price_app, []}},
+    {applications, [
+        kernel,
+        stdlib,
+        crypto,
+        public_key,
+        ssl,
+        inets,
+        esqlite,
+        gun,
+        cowboy
+    ]},
+    {env, []},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.
