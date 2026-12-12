@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchKlines, fetchPremium, fetchQuotes } from "./api";
 import {
   POINTS,
+  RANGE_LABELS,
   REFRESH_MS,
   downsample,
   rangeSinceMs,
@@ -78,8 +79,26 @@ function premiumRow(ppts: PPt[]): PriceDelta {
   };
 }
 
+const RANGE_KEYS = RANGE_LABELS.map(({ key }) => key);
+
+function rangeFromQuery(): RangeKey {
+  const raw = new URLSearchParams(window.location.search).get("range");
+  const candidate = raw ?? "";
+  return RANGE_KEYS.includes(candidate as RangeKey) ? (candidate as RangeKey) : RANGE_LABELS[0].key;
+}
+
+function rangeToQuery(range: RangeKey): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set("range", range);
+  window.history.replaceState(null, "", url.toString());
+}
+
 export default function App() {
-  const [range, setRange] = useState<RangeKey>("all");
+  const [range, setRange] = useState<RangeKey>(rangeFromQuery);
+
+  useEffect(() => {
+    rangeToQuery(range);
+  }, [range]);
 
   const quotesFetcher = useCallback(
     () => fetchQuotes({ points: POINTS, since: rangeSinceMs(range) }),
