@@ -8,6 +8,7 @@
 -define(XAUT_SYMBOL, <<"XAUTUSDT">>).
 -define(IVAL, <<"1m">>).
 
+-spec fetch_spot() -> ok | {error, term()}.
 fetch_spot() ->
     Code = gold_price:env(spot_code),
 
@@ -19,6 +20,7 @@ fetch_spot() ->
             ok
     end.
 
+-spec record_premium() -> ok | {error, term()}.
 record_premium() ->
     case gold_store:latest_kline_close(?XAUT_SYMBOL, ?IVAL) of
         {ok, Xaut} when is_number(Xaut) ->
@@ -34,6 +36,7 @@ record_premium() ->
             ok
     end.
 
+-spec build_premium(float(), float(), integer()) -> gold_types:premium().
 build_premium(Xaut, Spot, T) ->
     Premium = Xaut - Spot,
 

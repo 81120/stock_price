@@ -3,6 +3,8 @@
 
 -export([ensure_loaded/0]).
 
+-export_type([quote/0, kline/0, premium/0]).
+
 -export_record([quote, kline, premium]).
 
 -record #quote{
@@ -44,5 +46,10 @@
     premium_pct
 }.
 
+-type quote() :: #quote{}.
+-type kline() :: #kline{}.
+-type premium() :: #premium{}.
+
+-spec ensure_loaded() -> ok.
 ensure_loaded() ->
     ok.

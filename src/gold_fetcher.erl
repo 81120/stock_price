@@ -1,12 +1,15 @@
 -module(gold_fetcher).
 -moduledoc "Fetch spot gold quotes from the upstream quote API used by cngold.org.".
 
+-import_record(gold_types, [quote]).
+
 -export([fetch_quote/1]).
 
 -define(REFERER, "https://www.cngold.org/").
 -define(HOST, "api.jijinhao.com").
 -define(PATH, "/quoteCenter/realTime.htm").
 
+-spec fetch_quote(binary()) -> {ok, gold_types:quote()} | {error, term()}.
 fetch_quote(Code) when is_binary(Code) ->
     Now = os:system_time(millisecond),
 

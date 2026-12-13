@@ -9,28 +9,33 @@
 
 -define(NAME, ?MODULE).
 
-start_link(Jobs) ->
-    gen_server:start_link({local, ?NAME}, ?MODULE, Jobs, []).
+-spec start_link(list()) -> {ok, pid()} | {error, term()}.
+start_link(Opts) ->
+    gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
-child_spec(_Opts) ->
+-spec child_spec(list()) -> supervisor:child_spec().
+child_spec(Opts) ->
     #{
         id => ?MODULE,
-        start => {?MODULE, start_link, [jobs()]},
+        start => {?MODULE, start_link, [Opts]},
         restart => permanent,
         type => worker
     }.
 
-jobs() ->
-    gold_price:env(scheduler_jobs, []).
-
-init(Jobs) ->
+-spec init(list()) -> {ok, map()}.
+init(Opts) ->
+    Jobs = proplists:get_value(
+        jobs, Opts, gold_price:env(scheduler_jobs, [])
+    ),
     Indexed = lists:zip(lists:seq(1, length(Jobs)), Jobs),
     {ok, start_timers(Indexed)}.
 
+-spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info({tick, Index}, State) ->
     case maps:find(Index, State) of
-        {ok, {Interval, Job, _OldTRef}} ->
-            run(Job),
+        {ok, {Interval, {M, F, A}, _OldTRef}} ->
+            {ok, _Pid} = gold_task_sup:run(M, F, A),
+            Job = {M, F, A},
             {noreply, State#{
                 Index => {Interval, Job, next_tick(Index, Interval)}
             }};
@@ -40,9 +45,12 @@ handle_info({tick, Index}, State) ->
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-spec handle_call(term(), gen_server:from(), map()) ->
+    {reply, {error, unknown_call}, map()}.
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+-spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -55,25 +63,3 @@ start_timers(Indexed) ->
 
 next_tick(Index, Interval) ->
     erlang:send_after(Interval, self(), {tick, Index}).
-
-run({M, F, A}) ->
-    spawn(fun() -> run_job(M, F, A) end).
-
-run_job(M, F, A) ->
-    try erlang:apply(M, F, A) of
-        ok ->
-            ok;
-        {ok, _} ->
-            ok;
-        Result ->
-            log_warning(M, F, A, Result)
-    catch
-        C:R:_S ->
-            log_crash(M, F, A, C, R)
-    end.
-
-log_warning(M, F, A, Result) ->
-    logger:warning("job ~p:~p/~p returned ~p", [M, F, length(A), Result]).
-
-log_crash(M, F, A, C, R) ->
-    logger:warning("job ~p:~p/~p crashed: ~p:~p", [M, F, length(A), C, R]).

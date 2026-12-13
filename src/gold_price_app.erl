@@ -1,27 +1,16 @@
 -module(gold_price_app).
--moduledoc "Application entry point: cowboy listener plus supervision tree.".
+-moduledoc "Application entry point: supervision tree ownership.".
 
 -behaviour(application).
 
 -export([start/2, stop/1]).
 
+-spec start(atom(), list()) -> {ok, pid()} | {error, term()}.
 start(_Type, _Args) ->
     {module, _} = code:ensure_loaded(gold_types),
-    Dispatch = cowboy_router:compile([
-        {'_', [
-            {"/", gold_web, index},
-            {"/api/quotes", gold_web, quotes},
-            {"/api/klines", gold_web, klines},
-            {"/api/premium", gold_web, premium},
-            {'_', gold_web, not_found}
-        ]}
-    ]),
-    {ok, _} = cowboy:start_clear(
-        gold_http,
-        [{ip, {127, 0, 0, 1}}, {port, gold_price:env(port, 8080)}],
-        #{env => #{dispatch => Dispatch}}
-    ),
+    _ = gold_http:cacerts(),
     gold_sup:start_link().
 
+-spec stop(term()) -> ok.
 stop(_State) ->
-    ok = cowboy:stop_listener(gold_http).
+    ok.

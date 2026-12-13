@@ -13,8 +13,10 @@
 -define(PAGE_LIMIT, 1000).
 -define(BACKFILL_MS, 3 * 24 * 60 * 60 * 1000).
 
+-spec fetch_klines(binary(), binary(), integer(), integer(), integer()) ->
+    {ok, [gold_types:kline()]} | {error, term()}.
 fetch_klines(Symbol, Ival, StartTime, EndTime, NowMs) ->
-    Host = gold_price:env(binance_rest_host, "data-api.binance.vision"),
+    Host = gold_price:env(binance_rest_host, <<"data-api.binance.vision">>),
 
     Url = io_lib:format(
         "https://~s/api/v3/klines?symbol=~s&interval=~s&startTime=~b&endTime=~b&limit=~b",
@@ -33,6 +35,8 @@ fetch_klines(Symbol, Ival, StartTime, EndTime, NowMs) ->
             {error, Reason}
     end.
 
+-spec parse_kline(list(), binary(), binary(), integer()) ->
+    gold_types:kline().
 parse_kline(
     [
         OpenTime,
@@ -69,6 +73,7 @@ parse_kline(
         closed = int_of_num(CloseTime) < NowMs
     }.
 
+-spec parse_ws_kline(map(), binary()) -> gold_types:kline() | undefined.
 parse_ws_kline(Data, Ival) when is_map(Data) ->
     K = maps:get(<<"k">>, Data, undefined),
 
@@ -99,6 +104,8 @@ parse_ws_kline(Data, Ival) when is_map(Data) ->
             undefined
     end.
 
+-spec backfill(binary(), binary(), integer(), integer()) ->
+    {ok, non_neg_integer()} | {error, term()}.
 backfill(Symbol, Ival, From, NowMs) ->
     loop(Symbol, Ival, max(From, NowMs - ?BACKFILL_MS), NowMs, 0).
 

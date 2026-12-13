@@ -1,4 +1,4 @@
-.PHONY: deps dev test format format-check lint dialyzer check web-build web-dev web-lint
+.PHONY: deps dev test format format-check lint dialyzer xref cover check release web-build web-dev web-lint
 
 # Download and build Erlang dependencies
 deps:
@@ -29,12 +29,25 @@ lint:
 dialyzer:
 	rebar3 dialyzer
 
+# Call-graph checks (undefined/deprecated calls, unused locals)
+xref:
+	rebar3 xref
+
+# Test coverage report (rebar3 cover after `rebar3 eunit`)
+cover:
+	rebar3 do eunit, cover
+
+# Build a self-contained release into _build/default/rel/gold_price
+release:
+	rebar3 release
+
 # Full backend check: format, compile, tests, lint, dialyzer
 check: format-check
 	rebar3 compile
 	rebar3 eunit
 	rebar3 lint
 	rebar3 dialyzer
+	rebar3 xref
 
 # Build the Vite + React front-end into priv/static/index.html (self-contained)
 web-build:

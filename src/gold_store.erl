@@ -216,56 +216,78 @@
     "SELECT current_price FROM gold_quotes ORDER BY id DESC LIMIT 1"
 >>).
 
+-spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
     start_link([]).
 
+-spec start_link(list()) -> {ok, pid()} | {error, term()}.
 start_link(Opts) ->
     gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
-child_spec(_Opts) ->
+-spec child_spec(list()) -> supervisor:child_spec().
+child_spec(Opts) ->
     #{
         id => ?MODULE,
-        start => {?MODULE, start_link, []},
+        start => {?MODULE, start_link, [Opts]},
         restart => permanent,
         type => worker
     }.
 
+-spec insert_quote(gold_types:quote(), integer()) -> ok | {error, term()}.
 insert_quote(Quote, FetchedAt) ->
     call({insert_quote, Quote, FetchedAt}).
 
+-spec recent_quotes(binary(), pos_integer(), integer() | undefined) ->
+    {ok, [#{quote := gold_types:quote(), fetched_at := integer()}]}
+    | {error, term()}.
 recent_quotes(Code, Points, Since) ->
     call({recent_quotes, Code, Points, Since}).
 
+-spec upsert_klines([gold_types:kline()], integer()) -> ok | {error, term()}.
 upsert_klines(Klines, NowMs) ->
     call({upsert_klines, Klines, NowMs}).
 
+-spec klines(binary(), binary(), pos_integer(), integer() | undefined) ->
+    {ok, [gold_types:kline()]} | {error, term()}.
 klines(Symbol, Ival, Points, Since) ->
     call({klines, Symbol, Ival, Points, Since}).
 
+-spec latest_kline_open_time(binary(), binary()) ->
+    {ok, integer() | undefined} | {error, term()}.
 latest_kline_open_time(Symbol, Ival) ->
     call({latest_kline_open_time, Symbol, Ival}).
 
+-spec oldest_unclosed_kline_open_time(binary(), binary()) ->
+    {ok, integer() | undefined} | {error, term()}.
 oldest_unclosed_kline_open_time(Symbol, Ival) ->
     call({oldest_unclosed_kline_open_time, Symbol, Ival}).
 
+-spec latest_kline_close(binary(), binary()) ->
+    {ok, float() | undefined} | {error, term()}.
 latest_kline_close(Symbol, Ival) ->
     call({latest_kline_close, Symbol, Ival}).
 
+-spec insert_premium(gold_types:premium()) -> ok | {error, term()}.
 insert_premium(Premium) ->
     call({insert_premium, Premium}).
 
+-spec premiums(pos_integer(), integer() | undefined) ->
+    {ok, [gold_types:premium()]} | {error, term()}.
 premiums(Points, Since) ->
     call({premiums, Points, Since}).
 
+-spec latest_spot_price() -> {ok, float() | undefined} | {error, term()}.
 latest_spot_price() ->
     call(latest_spot_price).
 
+-spec schema_statements() -> [binary()].
 schema_statements() ->
     ?SCHEMA_STATEMENTS.
 
 call(Request) ->
     gen_server:call(?NAME, Request).
 
+-spec init(list()) -> {ok, map()} | {stop, term()}.
 init(Opts) ->
     Path = proplists:get_value(
         db_path, Opts, gold_price:env(db_path, "gold_price.sqlite3")
@@ -273,19 +295,21 @@ init(Opts) ->
 
     case esqlite3:open(Path) of
         {ok, Db} ->
-            case run_pragmas(Db) of
-                ok ->
-                    case run_schema(Db) of
-                        ok -> prepare_all(Db);
-                        {error, Reason} -> {stop, Reason}
-                    end;
-                {error, Reason} ->
-                    {stop, Reason}
+            case setup(Db) of
+                ok -> prepare_all(Db);
+                {error, Reason} -> {stop, Reason}
             end;
         {error, Reason} ->
             {stop, Reason}
     end.
 
+setup(Db) ->
+    case run_pragmas(Db) of
+        ok -> run_schema(Db);
+        {error, _} = Error -> Error
+    end.
+
+-spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({insert_quote, Quote, FetchedAt}, _From, State) ->
     Params = [
         Quote#quote.code,
@@ -306,28 +330,19 @@ handle_call({insert_quote, Quote, FetchedAt}, _From, State) ->
 handle_call({recent_quotes, Code, Points0, Since0}, _From, State) ->
     Points = max(1, Points0),
     Since = norm_since(Since0),
-    Db = maps:get(db, State),
 
-    case q(Db, ?RECENT_BOUNDS_SQL, [Code, Since]) of
-        {ok, [[Count, MinT, MaxT]]} ->
-            {Sql, Params} =
-                case Count =< Points of
-                    true ->
-                        {?RECENT_RAW_SQL, [Code, Since, Points]};
-                    false ->
-                        Bucket = bucket_ms(MinT, MaxT, Points),
-                        {?RECENT_THINNED_SQL, [MinT, Bucket, Code, Since]}
-                end,
+    Result = query_thinned(
+        State,
+        {?RECENT_BOUNDS_SQL, [Code, Since]},
+        {?RECENT_RAW_SQL, [Code, Since, Points]},
+        fun(MinT, Bucket) ->
+            {?RECENT_THINNED_SQL, [MinT, Bucket, Code, Since]}
+        end,
+        Points,
+        fun row_to_sample/1
+    ),
 
-            case q(Db, Sql, Params) of
-                {ok, Rows} ->
-                    reply({ok, [row_to_sample(Row) || Row <- Rows]}, State);
-                {error, Reason} ->
-                    reply({error, Reason}, State)
-            end;
-        {error, Reason} ->
-            reply({error, Reason}, State)
-    end;
+    reply(Result, State);
 handle_call({upsert_klines, Klines, NowMs}, _From, State) ->
     Db = maps:get(db, State),
     Stmt = maps:get(upsert_kline, State),
@@ -350,30 +365,19 @@ handle_call({upsert_klines, Klines, NowMs}, _From, State) ->
 handle_call({klines, Symbol, Ival, Points0, Since0}, _From, State) ->
     Points = max(1, Points0),
     Since = norm_since(Since0),
-    Db = maps:get(db, State),
 
-    case q(Db, ?KLINES_BOUNDS_SQL, [Symbol, Ival, Since]) of
-        {ok, [[Count, MinT, MaxT]]} ->
-            {Sql, Params} =
-                case Count =< Points of
-                    true ->
-                        {?KLINES_RAW_SQL, [Symbol, Ival, Since, Points]};
-                    false ->
-                        Bucket = bucket_ms(MinT, MaxT, Points),
-                        {?KLINES_THINNED_SQL, [
-                            Symbol, Ival, Since, MinT, Bucket
-                        ]}
-                end,
+    Result = query_thinned(
+        State,
+        {?KLINES_BOUNDS_SQL, [Symbol, Ival, Since]},
+        {?KLINES_RAW_SQL, [Symbol, Ival, Since, Points]},
+        fun(MinT, Bucket) ->
+            {?KLINES_THINNED_SQL, [Symbol, Ival, Since, MinT, Bucket]}
+        end,
+        Points,
+        fun row_to_kline/1
+    ),
 
-            case q(Db, Sql, Params) of
-                {ok, Rows} ->
-                    reply({ok, [row_to_kline(Row) || Row <- Rows]}, State);
-                {error, Reason} ->
-                    reply({error, Reason}, State)
-            end;
-        {error, Reason} ->
-            reply({error, Reason}, State)
-    end;
+    reply(Result, State);
 handle_call({latest_kline_open_time, Symbol, Ival}, _From, State) ->
     reply(scalar(State, ?LATEST_KLINE_OPEN_TIME_SQL, [Symbol, Ival]), State);
 handle_call({oldest_unclosed_kline_open_time, Symbol, Ival}, _From, State) ->
@@ -399,28 +403,17 @@ handle_call({insert_premium, Premium}, _From, State) ->
 handle_call({premiums, Points0, Since0}, _From, State) ->
     Points = max(1, Points0),
     Since = norm_since(Since0),
-    Db = maps:get(db, State),
 
-    case q(Db, ?PREMIUMS_BOUNDS_SQL, [Since]) of
-        {ok, [[Count, MinT, MaxT]]} ->
-            {Sql, Params} =
-                case Count =< Points of
-                    true ->
-                        {?PREMIUMS_RAW_SQL, [Since, Points]};
-                    false ->
-                        Bucket = bucket_ms(MinT, MaxT, Points),
-                        {?PREMIUMS_THINNED_SQL, [MinT, Bucket, Since]}
-                end,
+    Result = query_thinned(
+        State,
+        {?PREMIUMS_BOUNDS_SQL, [Since]},
+        {?PREMIUMS_RAW_SQL, [Since, Points]},
+        fun(MinT, Bucket) -> {?PREMIUMS_THINNED_SQL, [MinT, Bucket, Since]} end,
+        Points,
+        fun row_to_premium/1
+    ),
 
-            case q(Db, Sql, Params) of
-                {ok, Rows} ->
-                    reply({ok, [row_to_premium(Row) || Row <- Rows]}, State);
-                {error, Reason} ->
-                    reply({error, Reason}, State)
-            end;
-        {error, Reason} ->
-            reply({error, Reason}, State)
-    end;
+    reply(Result, State);
 handle_call(latest_spot_price, _From, State) ->
     Db = maps:get(db, State),
 
@@ -435,6 +428,7 @@ handle_call(latest_spot_price, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+-spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -557,6 +551,37 @@ scalar(State, Sql, Params) ->
         {ok, [[Value]]} -> {ok, Value};
         {ok, _Other} -> {ok, undefined};
         {error, Reason} -> {error, Reason}
+    end.
+
+query_thinned(
+    State,
+    {BoundsSql, BoundsParams},
+    {RawSql, RawParams},
+    ThinFun,
+    Points,
+    RowFun
+) ->
+    Db = maps:get(db, State),
+
+    case q(Db, BoundsSql, BoundsParams) of
+        {ok, [[Count, MinT, MaxT]]} ->
+            {Sql, Params} =
+                case Count =< Points of
+                    true ->
+                        {RawSql, RawParams};
+                    false ->
+                        Bucket = bucket_ms(MinT, MaxT, Points),
+                        ThinFun(MinT, Bucket)
+                end,
+
+            case q(Db, Sql, Params) of
+                {ok, Rows} -> {ok, [RowFun(Row) || Row <- Rows]};
+                {error, _} = Error -> Error
+            end;
+        {ok, _Other} ->
+            {ok, []};
+        {error, _} = Error ->
+            Error
     end.
 
 norm_since(undefined) ->

@@ -7,6 +7,7 @@
 
 -define(WRAPPER, <<"var quote_json = ">>).
 
+-spec unwrap(binary()) -> binary().
 unwrap(Body0) ->
     Body = string:trim(Body0),
 
@@ -27,6 +28,7 @@ unwrap(Body0) ->
             Body2
     end.
 
+-spec from_body(binary(), binary()) -> gold_types:quote().
 from_body(Body, Code) when is_binary(Body), is_binary(Code) ->
     from_json(json:decode(unwrap(Body)), Code).
 

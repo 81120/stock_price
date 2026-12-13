@@ -5,7 +5,7 @@
 
 -import_record(gold_types, [kline]).
 
--export([start_link/1, child_spec/1, stream_path/1]).
+-export([start_link/1, child_spec/1, stream_path/1, catch_up/1, rest_fallback/1]).
 
 -export([init/1, handle_info/2, handle_call/3, handle_cast/2]).
 
@@ -17,17 +17,20 @@
 -define(BACKOFF_CAP_MS, 60000).
 -define(BACKFILL_MS, 3 * 24 * 60 * 60 * 1000).
 
+-spec start_link(list()) -> {ok, pid()} | {error, term()}.
 start_link(Opts) ->
     gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
-child_spec(_Opts) ->
+-spec child_spec(list()) -> supervisor:child_spec().
+child_spec(Opts) ->
     #{
         id => ?MODULE,
-        start => {?MODULE, start_link, [[]]},
+        start => {?MODULE, start_link, [Opts]},
         restart => permanent,
         type => worker
     }.
 
+-spec stream_path([binary()]) -> binary().
 stream_path(Symbols) ->
     Streams = lists:join(
         <<"/">>,
@@ -36,8 +39,11 @@ stream_path(Symbols) ->
 
     iolist_to_binary(["/stream?streams=", Streams]).
 
+-spec init(list()) -> {ok, map()}.
 init(Opts) ->
-    Symbols = proplists:get_value(symbols, Opts, symbols_env()),
+    Symbols = proplists:get_value(
+        symbols, Opts, gold_price:env(kline_symbols)
+    ),
     Ival = proplists:get_value(
         ival, Opts, gold_price:env(kline_ival, <<"1m">>)
     ),
@@ -46,6 +52,7 @@ init(Opts) ->
 
     {ok, #{symbols => Symbols, ival => Ival, failures => 0, conn => undefined}}.
 
+-spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(connect, State) ->
     {noreply, open_conn(State)};
 handle_info({gun_up, Conn, _Protocol}, #{conn := Conn} = State) ->
@@ -56,14 +63,14 @@ handle_info(
     {gun_upgrade, Conn, _StreamRef, _Protocols, _Headers},
     #{conn := Conn} = State
 ) ->
-    catch_up(maps:get(symbols, State)),
+    start_catch_up(State),
     {noreply, State#{failures => 0}};
 handle_info(
     {gun_response, Conn, _StreamRef, _Status, _Headers}, #{conn := Conn} = State
 ) ->
-    {noreply, on_disconnect(State)};
+    {noreply, handle_failure(State)};
 handle_info({gun_error, Conn, _StreamRef, _Reason}, #{conn := Conn} = State) ->
-    {noreply, on_disconnect(State)};
+    {noreply, handle_failure(State)};
 handle_info({gun_ws, Conn, _StreamRef, {text, Msg}}, #{conn := Conn} = State) ->
     handle_text(Msg, maps:get(ival, State)),
     {noreply, State};
@@ -73,13 +80,16 @@ handle_info(
     {gun_down, Conn, _Protocol, _Reason, _Killed, _Unprocessed},
     #{conn := Conn} = State
 ) ->
-    {noreply, on_disconnect(State)};
+    {noreply, handle_failure(State)};
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-spec handle_call(term(), gen_server:from(), map()) ->
+    {reply, {error, unknown_call}, map()}.
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+-spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -106,24 +116,32 @@ handle_text(Msg, Ival) ->
     end.
 
 open_conn(State) ->
-    Host = gold_price:env(binance_ws_host, "data-stream.binance.vision"),
+    Host = gold_price:env(binance_ws_host, <<"data-stream.binance.vision">>),
 
-    {ok, Conn} = gun:open(
-        Host,
-        443,
-        #{
-            transport => ssl,
-            tls_opts => gold_http:tls_opts(Host),
-            protocols => [http],
-            retry => 0
-        }
-    ),
+    Opts = #{
+        transport => ssl,
+        tls_opts => gold_http:tls_opts(Host),
+        protocols => [http],
+        retry => 0
+    },
 
-    State#{conn := Conn}.
+    case gun:open(binary_to_list(Host), 443, Opts) of
+        {ok, Conn} ->
+            State#{conn => Conn};
+        {error, Reason} ->
+            logger:warning("binance: ws connect failed: ~p", [Reason]),
+            handle_failure(State#{conn => undefined})
+    end.
 
-on_disconnect(#{failures := Failures0} = State) ->
-    close_conn(maps:get(conn, State)),
-    Failures = Failures0 + 1,
+start_catch_up(State) ->
+    {ok, _Pid} = gold_task_sup:run(?MODULE, catch_up, [
+        maps:get(symbols, State)
+    ]),
+    ok.
+
+handle_failure(State0) ->
+    close_conn(maps:get(conn, State0)),
+    Failures = maps:get(failures, State0) + 1,
 
     case Failures >= ?FALLBACK_AFTER of
         true ->
@@ -132,16 +150,16 @@ on_disconnect(#{failures := Failures0} = State) ->
                 [?FALLBACK_AFTER]
             ),
 
-            spawn(fun() -> rest_fallback(self()) end),
+            {ok, _Pid} = gold_task_sup:run(?MODULE, rest_fallback, [self()]),
 
-            State#{conn => undefined, failures => 0};
+            State0#{conn => undefined, failures => 0};
         false ->
             Backoff = min(
-                ?BACKOFF_CAP_MS, trunc(math:pow(2, Failures - 1) * 1000)
+                ?BACKOFF_CAP_MS, 1000 * (1 bsl (Failures - 1))
             ),
             erlang:send_after(Backoff, self(), connect),
 
-            State#{conn => undefined, failures => Failures}
+            State0#{conn => undefined, failures => Failures}
     end.
 
 close_conn(undefined) ->
@@ -154,6 +172,7 @@ close_conn(Conn) ->
         _C:_R:_S -> ok
     end.
 
+-spec rest_fallback(pid()) -> ok.
 rest_fallback(WsPid) ->
     rest_fallback_rounds(WsPid, ?REST_POLL_ROUNDS).
 
@@ -165,6 +184,7 @@ rest_fallback_rounds(WsPid, Rounds) ->
     catch_up(symbols_env()),
     rest_fallback_rounds(WsPid, Rounds - 1).
 
+-spec catch_up([binary()]) -> ok.
 catch_up(Symbols) ->
     Now = os:system_time(millisecond),
     From = Now - ?BACKFILL_MS,
