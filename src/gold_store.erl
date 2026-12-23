@@ -3,7 +3,7 @@
 
 -behaviour(gen_server).
 
--import_record(gold_types, [quote, kline, premium]).
+-import_record(gold_types, [quote, kline, premium, quote_sample]).
 
 -export([
     start_link/0,
@@ -25,6 +25,15 @@
 -export([init/1, handle_call/3, handle_cast/2]).
 
 -define(NAME, ?MODULE).
+
+-record #state{
+    db,
+    insert_quote,
+    upsert_kline,
+    insert_premium
+}.
+
+-type state() :: #state{}.
 
 -define(SCHEMA_STATEMENTS, [
     <<
@@ -216,11 +225,11 @@
     "SELECT current_price FROM gold_quotes ORDER BY id DESC LIMIT 1"
 >>).
 
--spec start_link() -> {ok, pid()} | {error, term()}.
+-spec start_link() -> {ok, pid()} | ignore | {error, term()}.
 start_link() ->
     start_link([]).
 
--spec start_link(list()) -> {ok, pid()} | {error, term()}.
+-spec start_link(list()) -> {ok, pid()} | ignore | {error, term()}.
 start_link(Opts) ->
     gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
@@ -238,8 +247,7 @@ insert_quote(Quote, FetchedAt) ->
     call({insert_quote, Quote, FetchedAt}).
 
 -spec recent_quotes(binary(), pos_integer(), integer() | undefined) ->
-    {ok, [#{quote := gold_types:quote(), fetched_at := integer()}]}
-    | {error, term()}.
+    {ok, [gold_types:quote_sample()]} | {error, term()}.
 recent_quotes(Code, Points, Since) ->
     call({recent_quotes, Code, Points, Since}).
 
@@ -287,7 +295,7 @@ schema_statements() ->
 call(Request) ->
     gen_server:call(?NAME, Request).
 
--spec init(list()) -> {ok, map()} | {stop, term()}.
+-spec init(list()) -> {ok, state()} | {stop, term()}.
 init(Opts) ->
     Path = proplists:get_value(
         db_path, Opts, gold_price:env(db_path, "gold_price.sqlite3")
@@ -309,8 +317,9 @@ setup(Db) ->
         {error, _} = Error -> Error
     end.
 
--spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
-handle_call({insert_quote, Quote, FetchedAt}, _From, State) ->
+-spec handle_call(term(), gen_server:from(), state()) ->
+    {reply, term(), state()}.
+handle_call({insert_quote, #quote{} = Quote, FetchedAt}, _From, State) ->
     Params = [
         Quote#quote.code,
         Quote#quote.show_name,
@@ -326,7 +335,7 @@ handle_call({insert_quote, Quote, FetchedAt}, _From, State) ->
         Quote#quote.price_delta_ratio
     ],
 
-    reply(exec_prepared(maps:get(insert_quote, State), Params), State);
+    reply(exec_prepared(State#state.insert_quote, Params), State);
 handle_call({recent_quotes, Code, Points0, Since0}, _From, State) ->
     Points = max(1, Points0),
     Since = norm_since(Since0),
@@ -344,8 +353,8 @@ handle_call({recent_quotes, Code, Points0, Since0}, _From, State) ->
 
     reply(Result, State);
 handle_call({upsert_klines, Klines, NowMs}, _From, State) ->
-    Db = maps:get(db, State),
-    Stmt = maps:get(upsert_kline, State),
+    Db = State#state.db,
+    Stmt = State#state.upsert_kline,
 
     Result =
         case exec(Db, <<"BEGIN">>) of
@@ -383,14 +392,14 @@ handle_call({latest_kline_open_time, Symbol, Ival}, _From, State) ->
 handle_call({oldest_unclosed_kline_open_time, Symbol, Ival}, _From, State) ->
     reply(scalar(State, ?OLDEST_UNCLOSED_SQL, [Symbol, Ival]), State);
 handle_call({latest_kline_close, Symbol, Ival}, _From, State) ->
-    Db = maps:get(db, State),
+    Db = State#state.db,
 
     case q(Db, ?LATEST_KLINE_CLOSE_SQL, [Symbol, Ival]) of
         {ok, [[Close]]} -> reply({ok, Close}, State);
         {ok, []} -> reply({ok, undefined}, State);
         {error, Reason} -> reply({error, Reason}, State)
     end;
-handle_call({insert_premium, Premium}, _From, State) ->
+handle_call({insert_premium, #premium{} = Premium}, _From, State) ->
     Params = [
         Premium#premium.t,
         Premium#premium.xaut,
@@ -399,7 +408,7 @@ handle_call({insert_premium, Premium}, _From, State) ->
         Premium#premium.premium_pct
     ],
 
-    reply(exec_prepared(maps:get(insert_premium, State), Params), State);
+    reply(exec_prepared(State#state.insert_premium, Params), State);
 handle_call({premiums, Points0, Since0}, _From, State) ->
     Points = max(1, Points0),
     Since = norm_since(Since0),
@@ -415,7 +424,7 @@ handle_call({premiums, Points0, Since0}, _From, State) ->
 
     reply(Result, State);
 handle_call(latest_spot_price, _From, State) ->
-    Db = maps:get(db, State),
+    Db = State#state.db,
 
     case q(Db, ?LATEST_SPOT_PRICE_SQL, []) of
         {ok, [[Price]]} ->
@@ -428,7 +437,7 @@ handle_call(latest_spot_price, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
--spec handle_cast(term(), map()) -> {noreply, map()}.
+-spec handle_cast(term(), state()) -> {noreply, state()}.
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -483,14 +492,23 @@ prepare_all(Db) ->
                         {error, Reason} -> {error, Reason}
                     end
             end,
-            #{db => Db},
+            #{},
             Preparations
         )
     of
         {error, Reason} ->
             {stop, Reason};
-        State ->
-            {ok, State}
+        #{
+            insert_quote := InsertQuote,
+            upsert_kline := UpsertKline,
+            insert_premium := InsertPremium
+        } ->
+            {ok, #state{
+                db = Db,
+                insert_quote = InsertQuote,
+                upsert_kline = UpsertKline,
+                insert_premium = InsertPremium
+            }}
     end.
 
 upsert_all(_Stmt, [], _NowMs) ->
@@ -545,7 +563,7 @@ exec_prepared(Stmt, Params) ->
     end.
 
 scalar(State, Sql, Params) ->
-    Db = maps:get(db, State),
+    Db = State#state.db,
 
     case q(Db, Sql, Params) of
         {ok, [[Value]]} -> {ok, Value};
@@ -561,7 +579,7 @@ query_thinned(
     Points,
     RowFun
 ) ->
-    Db = maps:get(db, State),
+    Db = State#state.db,
 
     case q(Db, BoundsSql, BoundsParams) of
         {ok, [[Count, MinT, MaxT]]} ->
@@ -640,7 +658,7 @@ row_to_sample([
         price_delta_ratio = PriceDeltaRatio
     },
 
-    #{quote => Quote, fetched_at => FetchedAt}.
+    #quote_sample{quote = Quote, fetched_at = FetchedAt}.
 
 row_to_kline([
     Symbol,

@@ -9,7 +9,7 @@
 
 -define(NAME, ?MODULE).
 
--spec start_link(list()) -> {ok, pid()} | {error, term()}.
+-spec start_link(list()) -> {ok, pid()} | ignore | {error, term()}.
 start_link(Opts) ->
     gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
@@ -55,11 +55,11 @@ handle_cast(_Request, State) ->
     {noreply, State}.
 
 start_timers(Indexed) ->
-    maps:from_list([
-        {Index,
-            {Interval, Job, erlang:send_after(Interval, self(), {tick, Index})}}
+    #{
+        Index =>
+            {Interval, Job, erlang:send_after(Interval, self(), {tick, Index})}
      || {Index, {Interval, Job}} <- Indexed
-    ]).
+    }.
 
 next_tick(Index, Interval) ->
     erlang:send_after(Interval, self(), {tick, Index}).

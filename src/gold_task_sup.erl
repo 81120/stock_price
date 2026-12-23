@@ -7,7 +7,7 @@
 
 -define(NAME, ?MODULE).
 
--spec start_link() -> {ok, pid()} | {error, term()}.
+-spec start_link() -> {ok, pid()} | ignore | {error, term()}.
 start_link() ->
     supervisor:start_link({local, ?NAME}, ?MODULE, []).
 
@@ -23,6 +23,6 @@ init([]) ->
     },
     {ok, {Flags, [Child]}}.
 
--spec run(module(), atom(), [term()]) -> {ok, pid()} | {error, term()}.
+-spec run(module(), atom(), [term()]) -> supervisor:startchild_ret().
 run(M, F, A) ->
     supervisor:start_child(?NAME, [M, F, A]).

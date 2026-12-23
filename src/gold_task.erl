@@ -7,7 +7,8 @@
 
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2]).
 
--spec start_link(module(), atom(), [term()]) -> {ok, pid()} | {error, term()}.
+-spec start_link(module(), atom(), [term()]) ->
+    {ok, pid()} | ignore | {error, term()}.
 start_link(M, F, A) ->
     gen_server:start_link(?MODULE, {M, F, A}, []).
 

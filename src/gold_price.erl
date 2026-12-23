@@ -3,14 +3,14 @@
 
 -export([env/1, env/2]).
 
--spec env(atom()) -> term().
+-spec env(atom()) -> dynamic().
 env(Key) ->
     case application:get_env(gold_price, Key) of
         {ok, Value} -> Value;
         undefined -> error({missing_config, Key})
     end.
 
--spec env(atom(), term()) -> term().
+-spec env(atom(), term()) -> dynamic().
 env(Key, Default) ->
     case application:get_env(gold_price, Key) of
         {ok, Value} -> Value;

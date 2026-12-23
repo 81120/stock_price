@@ -85,7 +85,7 @@ parse_ws_kline_test() ->
         }
     },
 
-    Kline = gold_binance:parse_ws_kline(Data, <<"1m">>),
+    Kline = #kline{} = gold_binance:parse_ws_kline(Data, <<"1m">>),
 
     ?assertEqual(<<"XAUTUSDT">>, Kline#kline.symbol),
     ?assertEqual(1000, Kline#kline.open_time),

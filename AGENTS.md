@@ -23,7 +23,7 @@ Guidance for working in this pure Erlang project (`gold_price`).
    rebar3 compile
    rebar3 eunit
    rebar3 lint
-   rebar3 dialyzer
+   elp eqwalize-all --no-connect --bail-on-error
    ```
    Fix every error/warning the build reports. For front-end changes also run `make web-lint` and `make web-build`.
 
@@ -32,8 +32,8 @@ Guidance for working in this pure Erlang project (`gold_price`).
 - `make dev` — `rebar3 shell`; the dashboard server runs on `127.0.0.1:8080`.
 - `rebar3 eunit` — run EUnit tests; test fixtures start `gold_store` themselves (in-memory via `{db_path, ":memory:"}`).
 - `rebar3 fmt -w` — rewrite `src/`, `test/` with erlfmt (print width 80); `rebar3 fmt -c` only checks. Plain `rebar3 fmt` prints to stdout without writing.
-- `rebar3 lint` — Elvis style lint (`elvis.config`); `rebar3 dialyzer` — static analysis (`erl_opts` include `warnings_as_errors`, so the compiler itself is the first lint gate); `rebar3 xref` — undefined/deprecated call checks.
-- `make check` — format check + compile + eunit + lint + dialyzer + xref in one go.
+- `rebar3 lint` — Elvis style lint (`elvis.config`; erlfmt owns formatting, so Elvis formatting rules are disabled and it covers naming, complexity, structure, and best practices); `elp eqwalize-all --no-connect --bail-on-error` — eqWAlizer static type analysis via ELP (`erl_opts` include `warnings_as_errors`, so the compiler itself is the first lint gate); `rebar3 xref` — undefined/deprecated call checks.
+- `make check` — format check + compile + eunit + lint + eqwalizer + xref in one go.
 - `make cover` — eunit plus a coverage report in `_build/test/cover/index.html`.
 - `make release` — assemble a self-contained relx release in `_build/default/rel/gold_price`.
 - `make web-build` — build the Vite + React front-end into `priv/static/index.html`.

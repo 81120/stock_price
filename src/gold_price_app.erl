@@ -9,7 +9,10 @@
 start(_Type, _Args) ->
     {module, _} = code:ensure_loaded(gold_types),
     _ = gold_http:cacerts(),
-    gold_sup:start_link().
+    case gold_sup:start_link() of
+        ignore -> {error, ignore};
+        Result -> Result
+    end.
 
 -spec stop(term()) -> ok.
 stop(_State) ->

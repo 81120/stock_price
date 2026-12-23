@@ -1,4 +1,4 @@
-.PHONY: deps dev test format format-check lint dialyzer xref cover check release web-build web-dev web-lint
+.PHONY: deps dev test format format-check lint eqwalizer xref cover check release web-build web-dev web-lint
 
 # Download and build Erlang dependencies
 deps:
@@ -21,13 +21,13 @@ format:
 format-check:
 	rebar3 fmt -c
 
-# Style lint (Elvis) and static analysis (Dialyzer)
+# Style lint (Elvis)
 lint:
 	rebar3 lint
-	rebar3 dialyzer
 
-dialyzer:
-	rebar3 dialyzer
+# Static type analysis (eqWAlizer via ELP)
+eqwalizer:
+	elp eqwalize-all --no-connect --bail-on-error
 
 # Call-graph checks (undefined/deprecated calls, unused locals)
 xref:
@@ -41,12 +41,12 @@ cover:
 release:
 	rebar3 release
 
-# Full backend check: format, compile, tests, lint, dialyzer
+# Full backend check: format, compile, tests, lint, eqwalizer
 check: format-check
 	rebar3 compile
 	rebar3 eunit
 	rebar3 lint
-	rebar3 dialyzer
+	elp eqwalize-all --no-connect --bail-on-error
 	rebar3 xref
 
 # Build the Vite + React front-end into priv/static/index.html (self-contained)

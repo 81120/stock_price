@@ -3,52 +3,58 @@
 
 -export([ensure_loaded/0]).
 
--export_type([quote/0, kline/0, premium/0]).
+-export_type([quote/0, kline/0, premium/0, quote_sample/0]).
 
--export_record([quote, kline, premium]).
+-export_record([quote, kline, premium, quote_sample]).
 
 -record #quote{
-    code,
-    show_name,
-    unit,
-    time,
-    open_today,
-    close_yesterday,
-    highest_today,
-    lowest_today,
-    current_price,
-    price_delta,
-    price_delta_ratio
+    code :: binary(),
+    show_name :: binary(),
+    unit :: binary(),
+    time :: integer(),
+    open_today :: binary(),
+    close_yesterday :: binary(),
+    highest_today :: binary(),
+    lowest_today :: binary(),
+    current_price :: binary(),
+    price_delta :: binary(),
+    price_delta_ratio :: binary()
 }.
 
 -record #kline{
-    symbol,
-    ival,
-    open_time,
-    close_time,
-    o,
-    h,
-    l,
-    c,
-    base_volume,
-    quote_volume,
-    trades,
-    taker_buy_base,
-    taker_buy_quote,
-    closed
+    symbol :: binary(),
+    ival :: binary(),
+    open_time :: integer(),
+    close_time :: integer(),
+    o :: number(),
+    h :: number(),
+    l :: number(),
+    c :: number(),
+    base_volume :: number(),
+    quote_volume :: number(),
+    trades :: integer(),
+    taker_buy_base :: number(),
+    taker_buy_quote :: number(),
+    closed :: boolean()
 }.
 
 -record #premium{
-    t,
-    xaut,
-    spot,
-    premium,
-    premium_pct
+    t :: integer(),
+    xaut :: number(),
+    spot :: number(),
+    premium :: number(),
+    premium_pct :: number()
+}.
+
+-record #quote_sample{
+    quote :: quote(),
+    fetched_at :: integer()
 }.
 
 -type quote() :: #quote{}.
 -type kline() :: #kline{}.
 -type premium() :: #premium{}.
+-type quote_sample() :: #quote_sample{}.
 
 -spec ensure_loaded() -> ok.
 ensure_loaded() ->

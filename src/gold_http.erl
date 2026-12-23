@@ -23,13 +23,17 @@ get(Url, Headers, ExtraOpts) ->
     case
         httpc:request(get, {Url, Headers}, HttpOptions, [{body_format, binary}])
     of
-        {ok, {{_Version, Status, _Phrase}, _Headers, Body}} ->
+        {ok, {{_Version, Status, _Phrase}, _Headers, Body}} when
+            is_binary(Body)
+        ->
             {ok, Status, Body};
+        {ok, {{_Version, Status, _Phrase}, _Headers, _Body}} ->
+            {error, {http, Status}};
         {error, Reason} ->
             {error, Reason}
     end.
 
--spec cacerts() -> [term()].
+-spec cacerts() -> dynamic().
 cacerts() ->
     case persistent_term:get(?CACERTS_KEY, undefined) of
         undefined ->
@@ -40,7 +44,7 @@ cacerts() ->
             Certs
     end.
 
--spec tls_opts(binary() | string()) -> [term()].
+-spec tls_opts(binary() | string()) -> [ssl:tls_client_option()].
 tls_opts(Host) ->
     [
         {cacerts, cacerts()},

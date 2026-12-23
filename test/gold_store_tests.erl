@@ -1,7 +1,7 @@
 -module(gold_store_tests).
 
 -include_lib("eunit/include/eunit.hrl").
--import_record(gold_types, [quote, kline, premium]).
+-import_record(gold_types, [quote, kline, premium, quote_sample]).
 
 store_test_() ->
     {foreach,
@@ -42,15 +42,18 @@ quote_roundtrip() ->
     ?assertEqual(2, length(Samples)),
 
     [First | _] = Samples,
-    ?assertEqual(1000, maps:get(fetched_at, First)),
-    ?assertEqual(<<"2935.1">>, (maps:get(quote, First))#quote.current_price),
+    ?assertEqual(1000, First#quote_sample.fetched_at),
+    ?assertEqual(
+        <<"2935.1">>,
+        (First#quote_sample.quote)#quote.current_price
+    ),
 
     {ok, Price} = gold_store:latest_spot_price(),
     ?assertEqual(2935.1, Price),
 
     {ok, Thinned} = gold_store:recent_quotes(<<"JO_92233">>, 1, undefined),
     ?assertEqual(1, length(Thinned)),
-    ?assertEqual(2000, maps:get(fetched_at, hd(Thinned))).
+    ?assertEqual(2000, (hd(Thinned))#quote_sample.fetched_at).
 
 kline_upsert_and_query() ->
     Kline = #kline{

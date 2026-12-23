@@ -17,7 +17,16 @@
 -define(BACKOFF_CAP_MS, 60000).
 -define(BACKFILL_MS, 3 * 24 * 60 * 60 * 1000).
 
--spec start_link(list()) -> {ok, pid()} | {error, term()}.
+-record #state{
+    symbols :: [binary()],
+    ival :: binary(),
+    failures = 0 :: non_neg_integer(),
+    conn = undefined :: pid() | undefined
+}.
+
+-type state() :: #state{}.
+
+-spec start_link(list()) -> {ok, pid()} | ignore | {error, term()}.
 start_link(Opts) ->
     gen_server:start_link({local, ?NAME}, ?MODULE, Opts, []).
 
@@ -39,7 +48,7 @@ stream_path(Symbols) ->
 
     iolist_to_binary(["/stream?streams=", Streams]).
 
--spec init(list()) -> {ok, map()}.
+-spec init(list()) -> {ok, state()}.
 init(Opts) ->
     Symbols = proplists:get_value(
         symbols, Opts, gold_price:env(kline_symbols)
@@ -50,65 +59,69 @@ init(Opts) ->
 
     self() ! connect,
 
-    {ok, #{symbols => Symbols, ival => Ival, failures => 0, conn => undefined}}.
+    {ok, #state{symbols = Symbols, ival = Ival}}.
 
--spec handle_info(term(), map()) -> {noreply, map()}.
+-spec handle_info(term(), state()) -> {noreply, state()}.
 handle_info(connect, State) ->
     {noreply, open_conn(State)};
-handle_info({gun_up, Conn, _Protocol}, #{conn := Conn} = State) ->
-    Path = stream_path(maps:get(symbols, State)),
+handle_info({gun_up, Conn, _Protocol}, #state{conn = Conn} = State) when
+    is_pid(Conn)
+->
+    Path = stream_path(State#state.symbols),
     _ = gun:ws_upgrade(Conn, Path),
     {noreply, State};
 handle_info(
     {gun_upgrade, Conn, _StreamRef, _Protocols, _Headers},
-    #{conn := Conn} = State
+    #state{conn = Conn} = State
 ) ->
     start_catch_up(State),
-    {noreply, State#{failures => 0}};
+    {noreply, State#state{failures = 0}};
 handle_info(
-    {gun_response, Conn, _StreamRef, _Status, _Headers}, #{conn := Conn} = State
+    {gun_response, Conn, _StreamRef, _Status, _Headers},
+    #state{conn = Conn} = State
 ) ->
     {noreply, handle_failure(State)};
-handle_info({gun_error, Conn, _StreamRef, _Reason}, #{conn := Conn} = State) ->
+handle_info(
+    {gun_error, Conn, _StreamRef, _Reason}, #state{conn = Conn} = State
+) ->
     {noreply, handle_failure(State)};
-handle_info({gun_ws, Conn, _StreamRef, {text, Msg}}, #{conn := Conn} = State) ->
-    handle_text(Msg, maps:get(ival, State)),
+handle_info(
+    {gun_ws, Conn, _StreamRef, {text, Msg}}, #state{conn = Conn} = State
+) ->
+    handle_text(Msg, State#state.ival),
     {noreply, State};
 handle_info({gun_ws, _Conn, _StreamRef, _Frame}, State) ->
     {noreply, State};
 handle_info(
     {gun_down, Conn, _Protocol, _Reason, _Killed, _Unprocessed},
-    #{conn := Conn} = State
+    #state{conn = Conn} = State
 ) ->
     {noreply, handle_failure(State)};
 handle_info(_Info, State) ->
     {noreply, State}.
 
--spec handle_call(term(), gen_server:from(), map()) ->
-    {reply, {error, unknown_call}, map()}.
+-spec handle_call(term(), gen_server:from(), state()) ->
+    {reply, {error, unknown_call}, state()}.
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
--spec handle_cast(term(), map()) -> {noreply, map()}.
+-spec handle_cast(term(), state()) -> {noreply, state()}.
 handle_cast(_Request, State) ->
     {noreply, State}.
 
 handle_text(Msg, Ival) ->
     try
-        case json:decode(Msg) of
-            #{<<"data">> := Data} when is_map(Data) ->
-                case gold_binance:parse_ws_kline(Data, Ival) of
-                    #kline{} = Kline ->
-                        _ = gold_store:upsert_klines(
-                            [Kline],
-                            os:system_time(millisecond)
-                        ),
-                        ok;
-                    undefined ->
-                        ok
-                end;
-            _Other ->
-                ok
+        maybe
+            #{<<"data">> := Data} ?= json:decode(Msg),
+            true ?= is_map(Data),
+            #kline{} = Kline ?= gold_binance:parse_ws_kline(Data, Ival),
+            _ = gold_store:upsert_klines(
+                [Kline],
+                os:system_time(millisecond)
+            ),
+            ok
+        else
+            _ -> ok
         end
     catch
         _C:_R:_S ->
@@ -127,21 +140,21 @@ open_conn(State) ->
 
     case gun:open(binary_to_list(Host), 443, Opts) of
         {ok, Conn} ->
-            State#{conn => Conn};
+            State#state{conn = Conn};
         {error, Reason} ->
             logger:warning("binance: ws connect failed: ~p", [Reason]),
-            handle_failure(State#{conn => undefined})
+            handle_failure(State#state{conn = undefined})
     end.
 
 start_catch_up(State) ->
     {ok, _Pid} = gold_task_sup:run(?MODULE, catch_up, [
-        maps:get(symbols, State)
+        State#state.symbols
     ]),
     ok.
 
 handle_failure(State0) ->
-    close_conn(maps:get(conn, State0)),
-    Failures = maps:get(failures, State0) + 1,
+    close_conn(State0#state.conn),
+    Failures = State0#state.failures + 1,
 
     case Failures >= ?FALLBACK_AFTER of
         true ->
@@ -152,14 +165,14 @@ handle_failure(State0) ->
 
             {ok, _Pid} = gold_task_sup:run(?MODULE, rest_fallback, [self()]),
 
-            State0#{conn => undefined, failures => 0};
+            State0#state{conn = undefined, failures = 0};
         false ->
             Backoff = min(
                 ?BACKOFF_CAP_MS, 1000 * (1 bsl (Failures - 1))
             ),
             erlang:send_after(Backoff, self(), connect),
 
-            State0#{conn => undefined, failures => Failures}
+            State0#state{conn = undefined, failures = Failures}
     end.
 
 close_conn(undefined) ->

@@ -43,10 +43,11 @@ The application polls the upstream quote API, streams Binance klines, and serves
 | `make web-build` | Build the frontend into `priv/static/index.html` (self-contained)  |
 | `make web-dev`   | Vite dev server on `:5173` (proxies `/api` to the server on `:8080`) |
 | `make format`    | Format Erlang sources with erlfmt                                  |
-| `make lint`      | Elvis style lint + Dialyzer static analysis                        |
+| `make lint`      | Elvis style lint (naming, complexity, structure, best practices)  |
+| `make eqwalizer` | eqWAlizer type analysis via ELP (`elp`)                            |
 | `make xref`      | Cross-reference checks (undefined/deprecated calls)                |
 | `make cover`     | EUnit + coverage report in `_build/test/cover/index.html`          |
-| `make check`     | Format check + compile + eunit + lint + dialyzer + xref            |
+| `make check`     | Format check + compile + eunit + lint + eqwalizer + xref           |
 | `make release`   | Assemble a self-contained release in `_build/default/rel/gold_price` |
 | `make web-lint`  | Lint and format-check the front-end                                |
 
@@ -93,7 +94,7 @@ src/
   gold_sup.erl         Root supervisor (listener, store, stream, tasks)
   gold_task_sup.erl    Dynamic supervisor for background tasks
   gold_task.erl        One supervised {M, F, A} task with logging
-src/gold_types.erl   Shared native records (quote, kline, premium)
+src/gold_types.erl   Shared native records (quote, quote_sample, kline, premium)
 web/                   React + ECharts frontend (Vite, single-file build)
 priv/static/           Embedded dashboard bundle
 ```

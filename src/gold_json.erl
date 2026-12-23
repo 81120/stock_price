@@ -1,12 +1,11 @@
 -module(gold_json).
 -moduledoc "JSON payload builders for the HTTP API.".
 
--import_record(gold_types, [quote, kline, premium]).
+-import_record(gold_types, [quote, kline, premium, quote_sample]).
 
 -export([quotes/1, klines/1, premiums/1]).
 
--spec quotes([#{quote := gold_types:quote(), fetched_at := integer()}]) ->
-    map().
+-spec quotes([gold_types:quote_sample()]) -> map().
 quotes(Samples) ->
     #{<<"quotes">> => [quote_json(Sample) || Sample <- Samples]}.
 
@@ -18,7 +17,7 @@ klines(Klines) ->
 premiums(Premiums) ->
     #{<<"premiums">> => [premium_json(Premium) || Premium <- Premiums]}.
 
-quote_json(#{quote := Q, fetched_at := FetchedAt}) ->
+quote_json(#quote_sample{quote = Q, fetched_at = FetchedAt}) ->
     #{
         <<"showName">> => Q#quote.show_name,
         <<"unit">> => Q#quote.unit,

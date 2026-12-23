@@ -18,7 +18,7 @@ dispatch() ->
         ]}
     ]).
 
--spec init(term(), term()) -> {ok, term(), term()}.
+-spec init(cowboy_req:req(), term()) -> {ok, cowboy_req:req(), term()}.
 init(Req0, index) ->
     case dashboard_html() of
         {ok, Html} ->
@@ -92,7 +92,8 @@ default_symbol([]) -> <<>>.
 
 parse_points(Params) ->
     case try_binary_to_integer(proplists:get_value(<<"points">>, Params)) of
-        N when is_integer(N), N > 0 -> min(N, ?MAX_POINTS);
+        N when is_integer(N, 1, ?MAX_POINTS) -> N;
+        N when is_integer(N) andalso N > ?MAX_POINTS -> ?MAX_POINTS;
         _ -> ?DEFAULT_POINTS
     end.
 

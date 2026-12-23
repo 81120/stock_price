@@ -2,7 +2,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--import_record(gold_types, [quote, kline, premium]).
+-import_record(gold_types, [quote, kline, premium, quote_sample]).
 
 quotes_payload_test() ->
     {module, _} = code:ensure_loaded(gold_types),
@@ -21,7 +21,9 @@ quotes_payload_test() ->
         price_delta_ratio = <<"7">>
     },
 
-    Payload = gold_json:quotes([#{quote => Quote, fetched_at => 99}]),
+    Payload = gold_json:quotes([
+        #quote_sample{quote = Quote, fetched_at = 99}
+    ]),
     [Item] = maps:get(<<"quotes">>, Payload),
 
     ?assertEqual(
